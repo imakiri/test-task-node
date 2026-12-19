@@ -64,6 +64,10 @@ export class PlayerStatsUpdater {
  * A cancelled bet is subtracted in the batch after which both its events are counted. There is one
  * such batch whatever the order of the events, so the bet is subtracted exactly once.
  * A rollback brings no points of its own, its amounts are NULL.
+ *
+ * The events of a cancelled bet are joined on whole primary keys. With a condition on a part of the
+ * key a new database, which has no statistics yet, overestimates the cost so much that it compiles
+ * the query with JIT for every batch. See DECISIONS.md, 28.
  */
 const ADD_NEW_EVENTS = `
   WITH new_events AS (
@@ -76,12 +80,17 @@ const ADD_NEW_EVENTS = `
     FROM bets
     JOIN new_events USING (bet_id, bet_action)
     UNION ALL
-    SELECT player_id, 'subtract_cancelled', -settled.points_hundredths, -settled.net_win_usd_cents
-    FROM bets settled
-    JOIN bets cancelled USING (bet_id, player_id)
-    WHERE settled.bet_action = 'settled' AND cancelled.bet_action = 'rollback'
-      AND bet_id IN (SELECT new_events.bet_id FROM new_events)
-      AND (SELECT count(*) FROM bets_counted WHERE bets_counted.bet_id = settled.bet_id) = 2
+    SELECT settled.player_id, 'subtract_cancelled', -settled.points_hundredths, -settled.net_win_usd_cents
+    FROM (SELECT DISTINCT bet_id FROM new_events) changed_bets
+    JOIN bets_counted counted_settled
+      ON counted_settled.bet_id = changed_bets.bet_id AND counted_settled.bet_action = 'settled'
+    JOIN bets_counted counted_rollback
+      ON counted_rollback.bet_id = changed_bets.bet_id AND counted_rollback.bet_action = 'rollback'
+    JOIN bets settled
+      ON settled.bet_id = changed_bets.bet_id AND settled.bet_action = 'settled'
+    JOIN bets cancelled
+      ON cancelled.bet_id = changed_bets.bet_id AND cancelled.bet_action = 'rollback'
+     AND cancelled.player_id = settled.player_id
   ),
   player_changes AS (
     SELECT player_id,

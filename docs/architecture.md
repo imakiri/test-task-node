@@ -44,7 +44,7 @@ flowchart TB
   exchange --> queue
   queue -->|"доставка"| worker
   worker -.->|"ack после сохранения"| queue
-  queue -->|"больше 5 обрывов соединения"| dlx
+  queue -->|"превышен лимит обрывов соединения"| dlx
   worker -->|"ошибка с заголовком error_type"| dlx
   dlq -.->|"npm run replay<br/>по error_type"| replay
   replay -.-> queue
@@ -75,7 +75,7 @@ flowchart LR
     rabbitmq_metrics["RabbitMQ<br/>:15692/metrics/detailed"]
   end
   cadvisor["cAdvisor<br/>CPU и память контейнеров"]
-  prometheus[("Prometheus<br/>опрос раз в секунду")]
+  prometheus[("Prometheus")]
   grafana["Grafana: контейнер<br/>или уже установленная<br/>дашборд tournament"]
   api_metrics --> prometheus
   worker_metrics --> prometheus
@@ -101,7 +101,7 @@ flowchart TD
   type -->|"bet.rollback<br/>betId и playerId: вопрос 9"| saved
 
   saved{"Ставка уже есть<br/>в bets?"}
-  saved -->|"нет такого события"| insert["Вставить в bets одним INSERT<br/>с событиями пачки: до 200 штук<br/>или 50 мс с первого, решение 23"] --> publish
+  saved -->|"нет такого события"| insert["Вставить в bets одним INSERT<br/>с событиями пачки: решение 23"] --> publish
   saved -->|"да, данные те же"| publish
   saved -->|"да, данные или игрок другие<br/>вопросы 9 и 15"| dead_letter
   publish["Опубликовать bet_id и bet_action<br/>в tournament_player_stats: решение 2"] --> ack(["после подтверждения ack"])
@@ -111,8 +111,8 @@ flowchart TD
   insert -.->|"база не приняла одну запись"| split["Делить пачку пополам,<br/>пока эта запись не останется одна<br/>остальные сохранить: решение 23"] -.-> error
 
   error(["Другая ошибка на любом шаге"]) --> kind{"Ошибка временная?<br/>база недоступна, deadlock"}
-  kind -->|"да"| nack["Случайная пауза от 0 до<br/>min(60 с, 1 с × 2^попытка)<br/>nack с возвратом в очередь<br/>без ограничения попыток: решение 6"] --> retry(["Повторная доставка"])
-  kind -->|"нет, неожиданная"| limit{"Повторов<br/>уже было 5?"}
+  kind -->|"да"| nack["Случайная растущая пауза<br/>nack с возвратом в очередь<br/>без ограничения попыток: решение 6"] --> retry(["Повторная доставка"])
+  kind -->|"нет, неожиданная"| limit{"Лимит повторов<br/>исчерпан?"}
   limit -->|"нет"| reject["Такая же пауза<br/>reject с возвратом в очередь"] --> retry
   limit -->|"да"| dead_letter
   dead(["tournament_bet_events_dead_letter"])
@@ -127,7 +127,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  start(["Пачка из tournament_player_stats:<br/>до 200 штук или 50 мс с первого"]) --> lock
+  start(["Пачка из tournament_player_stats:<br/>решение 23"]) --> lock
   subgraph stats["Одна транзакция на пачку: решение 2"]
     lock["Взять advisory lock итогов:<br/>пачки идут по одной, чтение<br/>и автоочистка не блокируются<br/>решение 27"] --> count["Вставить ключи bet_id, bet_action<br/>в bets_counted"] --> any{"Есть новые<br/>ключи?"}
     any -->|"да"| sum["Сложить по игрокам новые события:<br/>settled: принятые + 1, очки, чистый выигрыш<br/>rollback: отменённые + 1"]

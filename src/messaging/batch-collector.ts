@@ -1,4 +1,4 @@
-/** Both queues of the worker are handled in batches of this size, the prefetch is the same. */
+/** Both queues of the worker are handled in batches of up to this size. */
 export const BATCH_MAX_SIZE = 200;
 /** Counts from the first message of a batch, so a steady stream cannot put the batch off. */
 const BATCH_MAX_WAIT_MS = 50;

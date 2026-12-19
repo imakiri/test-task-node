@@ -18,11 +18,10 @@ import {
 } from '../messaging/topology.js';
 
 const USAGE = `Loads the running service: a stream of bet events and leaderboard requests next to it.
-npm run bench -- [--seconds 60] [--rate 1000] [--events-per-request 100] [--players 10000]
+npm run bench -- [--seconds 60] [--rate 1000] [--events-per-request 100] [--players 10000] [--rollback-percent 5]
 The events stay in the database, players are named bench-<run>-<number>.`;
 
 const TICK_MS = 20;
-const ROLLBACK_SHARE = 0.05;
 const DUPLICATE_SHARE = 0.01;
 /** USD, EUR and KGS by ISO 4217, picked at random for every bet. */
 const CURRENCIES = [840, 978, 417];
@@ -35,6 +34,7 @@ const { values: options } = parseArgs({
     rate: { type: 'string', default: '1000' },
     'events-per-request': { type: 'string', default: '100' },
     players: { type: 'string', default: '10000' },
+    'rollback-percent': { type: 'string', default: '5' },
     help: { type: 'boolean', default: false },
   },
 });
@@ -46,6 +46,8 @@ const seconds = positive('seconds');
 const eventsPerSecond = positive('rate');
 const eventsPerRequest = positive('events-per-request');
 const players = positive('players');
+/** Share of bets that are cancelled. */
+const rollbackShare = positive('rollback-percent') / 100;
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const { DATABASE_URL, RABBITMQ_URL, CURRENCY_RATES_FILE } =
@@ -66,7 +68,7 @@ const connection = await connect(RABBITMQ_URL);
 const channel = await connection.createConfirmChannel();
 const deadLettersBefore = await countMessages(BET_EVENTS_DEAD_LETTER_QUEUE);
 console.log(
-  `Run ${run}: ${eventsPerSecond} events/s for ${seconds} s, a leaderboard request per ${eventsPerRequest} events`,
+  `Run ${run}: ${eventsPerSecond} events/s for ${seconds} s, a leaderboard request per ${eventsPerRequest} events, ${rollbackShare * 100} % of bets cancelled`,
 );
 
 const start = performance.now();
@@ -136,7 +138,7 @@ function publishBet(): void {
   };
   const messages: [string, object][] = [[BET_SETTLED, settled]];
   expected.accepted += 1;
-  if (Math.random() < ROLLBACK_SHARE) {
+  if (Math.random() < rollbackShare) {
     messages.push([BET_ROLLBACK, { betId, playerId }]);
     expected.cancelled += 1;
     if (Math.random() < 0.5) messages.reverse();
