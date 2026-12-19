@@ -17,7 +17,10 @@ export type BetAction = (typeof BET_ACTIONS)[number];
  * Settlement columns are filled on 'settled' rows and NULL on 'rollback' rows.
  * bigint columns are strings on purpose: pg returns them so, and Number would lose precision.
  */
-@Entity('bets')
+@Entity('bets', {
+  comment:
+    'Append-only, one row per bet event. Locks: none taken explicitly. The primary key lets only one copy of an event in; batches insert with ON CONFLICT DO NOTHING in the order of the key, so they do not deadlock.',
+})
 @Check('bets_bet_action_check', `bet_action IN ('settled', 'rollback')`)
 @Check(
   'bets_settlement_columns_check',

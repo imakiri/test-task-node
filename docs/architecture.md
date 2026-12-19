@@ -129,7 +129,7 @@ flowchart TD
 flowchart TD
   start(["Пачка из tournament_player_stats:<br/>до 200 штук или 50 мс с первого"]) --> lock
   subgraph stats["Одна транзакция на пачку: решение 2"]
-    lock["LOCK TABLE player_stats<br/>чтение не блокируется"] --> count["Вставить ключи bet_id, bet_action<br/>в bets_counted"] --> any{"Есть новые<br/>ключи?"}
+    lock["Взять advisory lock итогов:<br/>пачки идут по одной, чтение<br/>и автоочистка не блокируются<br/>решение 27"] --> count["Вставить ключи bet_id, bet_action<br/>в bets_counted"] --> any{"Есть новые<br/>ключи?"}
     any -->|"да"| sum["Сложить по игрокам новые события:<br/>settled: принятые + 1, очки, чистый выигрыш<br/>rollback: отменённые + 1"]
     sum --> subtract["Вычесть очки и чистый выигрыш ставок,<br/>у которых теперь учтены оба события"]
     subtract --> update["UPDATE player_stats<br/>одна строка на игрока"]

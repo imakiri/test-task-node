@@ -11,6 +11,7 @@ import { StoreCurrencyAsNumericCode1797652800000 } from './migrations/1797652800
 import { CreatePlayerStats1797656400000 } from './migrations/1797656400000-create-player-stats.js';
 import { CountBetsSeparately1797660000000 } from './migrations/1797660000000-count-bets-separately.js';
 import { CreateBetsCounted1797663600000 } from './migrations/1797663600000-create-bets-counted.js';
+import { DescribeLocks1797667200000 } from './migrations/1797667200000-describe-locks.js';
 
 /** Shared by the API, the worker and the TypeORM CLI. New entities and migrations are listed here. */
 export function databaseOptions(url: string): DataSourceOptions {
@@ -29,6 +30,7 @@ export function databaseOptions(url: string): DataSourceOptions {
       CreatePlayerStats1797656400000,
       CountBetsSeparately1797660000000,
       CreateBetsCounted1797663600000,
+      DescribeLocks1797667200000,
     ],
     synchronize: false,
   };

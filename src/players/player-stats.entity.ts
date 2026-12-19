@@ -11,10 +11,14 @@ import { Player } from './player.entity.js';
 
 /**
  * Totals of a player over the events listed in bets_counted. PlayerStatsUpdater
- * changes both in one transaction, under a lock of this whole table, see DECISIONS.md, 2.
+ * changes both in one transaction, under an advisory lock, see DECISIONS.md, 2 and 27.
+ * The database does not enforce the lock: any other code that changes the totals must take it too.
  * The counters only grow, points and the net win go down when a bet is cancelled.
  */
-@Entity('player_stats')
+@Entity('player_stats', {
+  comment:
+    'Totals of players. Locks: every transaction that changes this table must first take pg_advisory_xact_lock(1), so changes go one by one. The database does not enforce it. Not LOCK TABLE: it would keep autovacuum away. Reads need no lock.',
+})
 @Check(
   'player_stats_totals_check',
   `accepted_bets_count >= 0 AND cancelled_bets_count >= 0 AND points_hundredths >= 0`,

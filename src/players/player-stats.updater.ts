@@ -3,6 +3,13 @@ import { DataSource } from 'typeorm';
 import type { PlayerStatsMessage } from './player-stats.publisher.js';
 
 /**
+ * Any number that no other advisory lock in this database uses. Not LOCK TABLE: that one keeps
+ * autovacuum away from player_stats, see DECISIONS.md, 27. The comments on the tables name this
+ * number, change them in a migration together with it.
+ */
+const PLAYER_STATS_LOCK_KEY = 1;
+
+/**
  * Adds a batch of saved events to the totals of their players. An event is added once, however
  * many times it is asked for, and the order of events does not matter. See DECISIONS.md, 2.
  */
@@ -14,9 +21,9 @@ export class PlayerStatsUpdater {
   async addToTotals(events: PlayerStatsMessage[]): Promise<number[]> {
     return this.dataSource.transaction(async (manager) => {
       // Makes batches of all workers go one by one. Does not block reads, so the API goes on.
-      await manager.query(
-        'LOCK TABLE player_stats IN SHARE ROW EXCLUSIVE MODE',
-      );
+      await manager.query('SELECT pg_advisory_xact_lock($1)', [
+        PLAYER_STATS_LOCK_KEY,
+      ]);
 
       // Skips the events counted before and repeats within the batch.
       const newEvents = await manager.query<PlayerStatsMessage[]>(

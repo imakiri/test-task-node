@@ -24,7 +24,7 @@
 - Строка `bets` это событие, а не ставка. Очки даёт только строка `settled`, у которой нет строки `rollback` с тем же `bet_id`.
 - `bets` только дописывать: ни `UPDATE`, ни `DELETE`.
 - Обе очереди обрабатываются пачками через `BatchCollector` (`src/messaging/batch-collector.ts`, решение 23), но ack, повтор и недоставленные у каждого сообщения свои: ошибка одного не должна задевать соседей.
-- Итоги игрока меняет только `PlayerStatsUpdater`: пачками сообщений из очереди `tournament_player_stats`, в одной транзакции с `bets_counted`, под `LOCK TABLE player_stats` (решение 2). Лидерборд читает `player_stats`.
+- Итоги игрока меняет только `PlayerStatsUpdater`: пачками сообщений из очереди `tournament_player_stats`, в одной транзакции с `bets_counted`, под advisory lock `PLAYER_STATS_LOCK_KEY` (решения 2 и 27). Блокировки описаны в комментариях к таблицам (`comment` в entity и `COMMENT ON TABLE` в миграции): при изменении исправить оба места. База эту блокировку не навязывает: менять `player_stats` в обход `PlayerStatsUpdater` не допускается. Лидерборд читает `player_stats`.
 - Воркеров может быть несколько (решение 26). При изменении записи в `bets` или итогов проверить гонки: `test/two-workers.e2e-spec.ts`.
 - В `INSERT` через TypeORM с `orIgnore()` и `returning()` указывать `updateEntity(false)`: иначе объекты получат чужие ключи.
 - На порядок событий не полагаться: `bet.rollback` может прийти раньше `bet.settled`. Любое событие может прийти повторно.
