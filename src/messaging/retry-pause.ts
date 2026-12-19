@@ -11,7 +11,7 @@ export function retryPauseLimitMs(previousAttempts: number): number {
 }
 
 /** The broker sets the counters from the second delivery on. */
-export function countHeader(
+export function readCounterHeader(
   message: Message,
   name: 'x-acquired-count' | 'x-delivery-count',
 ): number {
@@ -37,7 +37,7 @@ export class RetryPause implements BeforeApplicationShutdown {
    * grows with the number of deliveries, which the broker counts.
    */
   async wait(message: Message): Promise<void> {
-    const previousAttempts = countHeader(message, 'x-acquired-count');
+    const previousAttempts = readCounterHeader(message, 'x-acquired-count');
     const pause = Math.random() * retryPauseLimitMs(previousAttempts);
     try {
       await setTimeout(pause, undefined, { signal: this.shutdown.signal });

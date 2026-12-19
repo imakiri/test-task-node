@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { DataSource } from 'typeorm';
 import { loadCurrencyRates } from '../config/currency-rates.js';
 import { workerEnvSchema } from '../config/env.js';
-import { checkTotals } from '../players/totals-check.js';
+import { checkTotals } from '../players/check-totals.js';
 
 // Compares player_stats with the events in bets. May run next to a working service.
 if (existsSync('.env')) process.loadEnvFile('.env');

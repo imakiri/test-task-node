@@ -5,7 +5,7 @@ import { PlayerStatsModule } from '../players/player-stats.module.js';
 import { BetEventsConsumer } from './bet-events.consumer.js';
 import { BetEventsMetrics } from './bet-events.metrics.js';
 import { BetEventsProcessor } from './bet-events.processor.js';
-import { BetStore } from './bet-store.js';
+import { BetEventStore } from './bet-event-store.js';
 
 @Module({
   imports: [CurrencyRatesModule, MessagingModule, PlayerStatsModule],
@@ -13,7 +13,7 @@ import { BetStore } from './bet-store.js';
     BetEventsConsumer,
     BetEventsMetrics,
     BetEventsProcessor,
-    BetStore,
+    BetEventStore,
   ],
 })
 export class BetsModule {}

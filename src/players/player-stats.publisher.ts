@@ -1,7 +1,7 @@
 import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
 import { Injectable } from '@nestjs/common';
-import type { BetAction } from '../bets/bet.entity.js';
-import { PUBLISH_TIMEOUT_MS } from '../messaging/republish.js';
+import type { BetAction } from '../bets/bet-event.entity.js';
+import { PUBLISH_TIMEOUT_MS } from '../messaging/publish-options.js';
 import { PLAYER_STATS_QUEUE } from '../messaging/topology.js';
 import { TransientError } from '../messaging/transient-error.js';
 
@@ -12,7 +12,7 @@ export interface PlayerStatsMessage {
 }
 
 @Injectable()
-export class PlayerStatsQueue {
+export class PlayerStatsPublisher {
   constructor(private readonly connection: AmqpConnection) {}
 
   /** Resolves when the broker has confirmed the message. */

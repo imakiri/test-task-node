@@ -7,14 +7,14 @@ import { DataSource } from 'typeorm';
 import { toUsdCents } from '../bets/usd-cents.js';
 import { loadCurrencyRates } from '../config/currency-rates.js';
 import { workerEnvSchema } from '../config/env.js';
-import { checkTotals } from '../players/totals-check.js';
+import { checkTotals } from '../players/check-totals.js';
 import {
   BET_EVENTS_EXCHANGE,
   BET_ROLLBACK,
   BET_SETTLED,
   PLAYER_STATS_QUEUE,
-  TOURNAMENT_DEAD_LETTER_QUEUE,
-  TOURNAMENT_QUEUE,
+  BET_EVENTS_DEAD_LETTER_QUEUE,
+  BET_EVENTS_QUEUE,
 } from '../messaging/topology.js';
 
 const USAGE = `Loads the running service: a stream of bet events and leaderboard requests next to it.
@@ -43,7 +43,7 @@ if (options.help) {
   process.exit();
 }
 const seconds = positive('seconds');
-const rate = positive('rate');
+const eventsPerSecond = positive('rate');
 const eventsPerRequest = positive('events-per-request');
 const players = positive('players');
 
@@ -51,7 +51,7 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 const { DATABASE_URL, RABBITMQ_URL, CURRENCY_RATES_FILE } =
   workerEnvSchema.parse(process.env);
 /** Must be the same rates as those of the running worker, or the totals will not match. */
-const rates = loadCurrencyRates(CURRENCY_RATES_FILE);
+const currencyRates = loadCurrencyRates(CURRENCY_RATES_FILE);
 const API_URL =
   process.env.API_URL ?? `http://127.0.0.1:${process.env.PORT ?? 3100}`;
 
@@ -64,9 +64,9 @@ let published = 0;
 
 const connection = await connect(RABBITMQ_URL);
 const channel = await connection.createConfirmChannel();
-const deadLettersBefore = await countMessages(TOURNAMENT_DEAD_LETTER_QUEUE);
+const deadLettersBefore = await countMessages(BET_EVENTS_DEAD_LETTER_QUEUE);
 console.log(
-  `Run ${run}: ${rate} events/s for ${seconds} s, a leaderboard request per ${eventsPerRequest} events`,
+  `Run ${run}: ${eventsPerSecond} events/s for ${seconds} s, a leaderboard request per ${eventsPerRequest} events`,
 );
 
 const start = performance.now();
@@ -75,7 +75,7 @@ for (;;) {
   const elapsedMs = performance.now() - start;
   if (elapsedMs >= seconds * 1_000) break;
   // Catches up after a slow tick, so the average rate holds.
-  while (published < (rate * elapsedMs) / 1_000) publishBet();
+  while (published < (eventsPerSecond * elapsedMs) / 1_000) publishBet();
   while (requests.length < Math.floor(published / eventsPerRequest)) {
     requests.push(requestLeaderboard());
   }
@@ -90,10 +90,10 @@ console.log(
 
 const database = new DataSource({ type: 'postgres', url: DATABASE_URL });
 await database.initialize();
-const isCorrect = await waitForTotals();
+const matchesPublished = await waitForTotals();
 const totalSeconds = (performance.now() - start) / 1_000;
 const deadLetters =
-  (await countMessages(TOURNAMENT_DEAD_LETTER_QUEUE)) - deadLettersBefore;
+  (await countMessages(BET_EVENTS_DEAD_LETTER_QUEUE)) - deadLettersBefore;
 requestDurationsMs.sort((a, b) => a - b);
 console.table({
   'events handled per second': Math.round(published / totalSeconds),
@@ -106,16 +106,17 @@ console.table({
   'request p50, ms': percentile(0.5),
   'request p95, ms': percentile(0.95),
   'request p99, ms': percentile(0.99),
-  'totals match the published events': isCorrect,
+  'totals match the published events': matchesPublished,
 });
 await connection.close();
 
 // The whole database and not only this run: the sums above may match by chance.
-const { violations } = await checkTotals(database, rates);
+const { violations } = await checkTotals(database, currencyRates);
 console.table(violations);
 await database.destroy();
 const hasViolations = Object.values(violations).some((count) => count > 0);
-if (!isCorrect || hasViolations || failedRequests > 0) process.exitCode = 1;
+if (!matchesPublished || hasViolations || failedRequests > 0)
+  process.exitCode = 1;
 
 /** Publishes a settled bet, sometimes with a rollback, in any order, and with repeats. */
 function publishBet(): void {
@@ -123,8 +124,8 @@ function publishBet(): void {
   const playerId = `bench-${run}-${Math.floor(Math.random() * players)}`;
   const winAmount = Math.floor(Math.random() * 10_000);
   const currency = CURRENCIES[Math.floor(Math.random() * CURRENCIES.length)];
-  const rate = rates.get(currency);
-  if (!rate) throw new Error(`no rate for currency ${currency}`);
+  const currencyRate = currencyRates.get(currency);
+  if (!currencyRate) throw new Error(`no rate for currency ${currency}`);
   const settled = {
     betId,
     playerId,
@@ -140,7 +141,7 @@ function publishBet(): void {
     expected.cancelled += 1;
     if (Math.random() < 0.5) messages.reverse();
   } else {
-    expected.points += Number(toUsdCents(BigInt(winAmount), rate));
+    expected.points += Number(toUsdCents(BigInt(winAmount), currencyRate));
   }
   if (Math.random() < DUPLICATE_SHARE) messages.push(messages[0]);
 
@@ -175,7 +176,7 @@ async function waitForTotals(): Promise<boolean> {
   let emptySince: number | undefined;
   for (;;) {
     const left =
-      (await countMessages(TOURNAMENT_QUEUE)) +
+      (await countMessages(BET_EVENTS_QUEUE)) +
       (await countMessages(PLAYER_STATS_QUEUE));
     const [totals] = await database.query<(typeof expected)[]>(
       `SELECT coalesce(sum(accepted_bets_count), 0)::float8 AS accepted,

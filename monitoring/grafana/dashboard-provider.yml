@@ -1,4 +1,4 @@
-# Installed by monitoring/install-grafana.sh into <grafana provisioning>/dashboards/tournament.yml.
+# Tells Grafana where dashboard.json is, the same place in the container and in an installed one.
 apiVersion: 1
 providers:
   - name: tournament

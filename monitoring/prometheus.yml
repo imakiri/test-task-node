@@ -9,10 +9,14 @@ scrape_configs:
     static_configs:
       - targets: ['api:9464']
   - job_name: tournament_worker
-    static_configs:
-      - targets: ['worker:9465']
+    # Finds every worker when there are several: docker compose up --scale worker=2.
+    dns_sd_configs:
+      - names: [worker]
+        type: A
+        port: 9465
+        refresh_interval: 5s
   # The plain /metrics of RabbitMQ has no labels for queues. The virtual host "/" leaves out the
-  # queues of the integration tests.
+  # queues of the integration tests. The exchange metrics ignore it, so those are dropped below.
   - job_name: tournament_rabbitmq
     metrics_path: /metrics/detailed
     params:
@@ -20,6 +24,10 @@ scrape_configs:
       vhost: ['/']
     static_configs:
       - targets: ['rabbitmq:15692']
+    metric_relabel_configs:
+      - source_labels: [queue_vhost]
+        regex: '[^/].*'
+        action: drop
   # Sees every container of the machine, only those of this service are kept.
   - job_name: tournament_cadvisor
     static_configs:

@@ -5,7 +5,7 @@ import { type ChannelModel, connect, type ConfirmChannel } from 'amqplib';
 import { DataSource } from 'typeorm';
 import type { MockInstance } from 'vitest';
 import { BetEventsProcessor } from '../src/bets/bet-events.processor.js';
-import { BetStore } from '../src/bets/bet-store.js';
+import { BetEventStore } from '../src/bets/bet-event-store.js';
 import {
   CURRENCY_RATES,
   type CurrencyRate,
@@ -21,11 +21,11 @@ import {
   BET_ROLLBACK,
   BET_SETTLED,
   PLAYER_STATS_QUEUE,
-  TOURNAMENT_DEAD_LETTER_QUEUE,
-  TOURNAMENT_QUEUE,
+  BET_EVENTS_DEAD_LETTER_QUEUE,
+  BET_EVENTS_QUEUE,
 } from '../src/messaging/topology.js';
-import { PlayerStatsQueue } from '../src/players/player-stats.queue.js';
-import { checkTotals } from '../src/players/totals-check.js';
+import { PlayerStatsPublisher } from '../src/players/player-stats.publisher.js';
+import { checkTotals } from '../src/players/check-totals.js';
 import { PlayerStatsUpdater } from '../src/players/player-stats.updater.js';
 import { TransientError } from '../src/messaging/transient-error.js';
 import { WorkerModule } from '../src/worker.module.js';
@@ -57,7 +57,7 @@ describe('worker (e2e)', () => {
   let connection: ChannelModel;
   let channel: ConfirmChannel;
   let processing: MockInstance<BetEventsProcessor['process']>;
-  let counting: MockInstance<PlayerStatsUpdater['countEvents']>;
+  let counting: MockInstance<PlayerStatsUpdater['addToTotals']>;
   const rates = new Map<number, CurrencyRate>();
 
   beforeAll(async () => {
@@ -68,7 +68,7 @@ describe('worker (e2e)', () => {
       .useValue({ isShuttingDown: false, wait: () => Promise.resolve() })
       .compile();
     processing = vi.spyOn(worker.get(BetEventsProcessor), 'process');
-    counting = vi.spyOn(worker.get(PlayerStatsUpdater), 'countEvents');
+    counting = vi.spyOn(worker.get(PlayerStatsUpdater), 'addToTotals');
     await worker.init();
     database = worker.get(DataSource);
     connection = await connect(process.env.RABBITMQ_URL!);
@@ -83,12 +83,12 @@ describe('worker (e2e)', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     processing = vi.spyOn(worker.get(BetEventsProcessor), 'process');
-    counting = vi.spyOn(worker.get(PlayerStatsUpdater), 'countEvents');
+    counting = vi.spyOn(worker.get(PlayerStatsUpdater), 'addToTotals');
     rates.clear();
     rates.set(840, { minorUnitDigits: 2, usdRateE8: 100_000_000n });
     rates.set(978, { minorUnitDigits: 2, usdRateE8: 108_000_000n });
     await database.query('TRUNCATE players, player_stats, bets, bets_counted');
-    await channel.purgeQueue(TOURNAMENT_DEAD_LETTER_QUEUE);
+    await channel.purgeQueue(BET_EVENTS_DEAD_LETTER_QUEUE);
   });
 
   async function publish(routingKey: string, body: unknown): Promise<void> {
@@ -139,7 +139,7 @@ describe('worker (e2e)', () => {
   async function waitForDeadLetters(count: number): Promise<void> {
     await vi.waitFor(
       async () => {
-        const queue = await channel.checkQueue(TOURNAMENT_DEAD_LETTER_QUEUE);
+        const queue = await channel.checkQueue(BET_EVENTS_DEAD_LETTER_QUEUE);
         expect(queue.messageCount).toBe(count);
       },
       { timeout: 15_000, interval: 10 },
@@ -242,7 +242,7 @@ describe('worker (e2e)', () => {
   });
 
   it('counts a saved bet after a failure to pass it on', async () => {
-    vi.spyOn(worker.get(PlayerStatsQueue), 'publish').mockRejectedValueOnce(
+    vi.spyOn(worker.get(PlayerStatsPublisher), 'publish').mockRejectedValueOnce(
       new TransientError('no confirm'),
     );
     await publish(BET_SETTLED, settled());
@@ -257,7 +257,7 @@ describe('worker (e2e)', () => {
     await waitForEvents(1);
     for (let i = 0; i < 2; i++) {
       await worker
-        .get(PlayerStatsQueue)
+        .get(PlayerStatsPublisher)
         .publish({ bet_id: event.betId, bet_action: 'settled' });
     }
     await waitForCounted(3);
@@ -265,7 +265,7 @@ describe('worker (e2e)', () => {
   });
 
   it('counts a batch with repeats, cancelled bets and several players', async () => {
-    const store = worker.get(BetStore);
+    const store = worker.get(BetEventStore);
     const usd = {
       usdRateE8: 100_000_000n,
       pointsHundredths: 1_000n,
@@ -294,7 +294,7 @@ describe('worker (e2e)', () => {
     // Several workers may get the same messages at the same time.
     const updater = worker.get(PlayerStatsUpdater);
     await Promise.all(
-      Array.from({ length: 5 }, () => updater.countEvents(batch)),
+      Array.from({ length: 5 }, () => updater.addToTotals(batch)),
     );
     expect(await getStats('player-a')).toEqual({
       accepted: 2,
@@ -304,7 +304,7 @@ describe('worker (e2e)', () => {
     });
     expect(await getStats('player-b')).toMatchObject({ points: 1_000 });
 
-    await updater.countEvents([await cancel(cancelledLater, 'player-b')]);
+    await updater.addToTotals([await cancel(cancelledLater, 'player-b')]);
     expect(await getStats('player-b')).toEqual({
       accepted: 1,
       cancelled: 1,
@@ -334,7 +334,7 @@ describe('worker (e2e)', () => {
   });
 
   it('finds repeats and conflicts inside a batch', async () => {
-    const store = worker.get(BetStore);
+    const store = worker.get(BetEventStore);
     const usd = {
       usdRateE8: 100_000_000n,
       pointsHundredths: 1_000n,
@@ -375,7 +375,7 @@ describe('worker (e2e)', () => {
   });
 
   it('retries a transient error beyond the delivery limit', async () => {
-    const save = vi.spyOn(worker.get(BetStore), 'saveSettled');
+    const save = vi.spyOn(worker.get(BetEventStore), 'saveSettled');
     const error = Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
     for (let i = 0; i < 20; i++) save.mockRejectedValueOnce(error);
     await publish(BET_SETTLED, settled());
@@ -386,13 +386,13 @@ describe('worker (e2e)', () => {
   });
 
   it('moves an unexpected error to the dead letters after 5 retries', async () => {
-    vi.spyOn(worker.get(BetStore), 'saveSettled').mockRejectedValue(
+    vi.spyOn(worker.get(BetEventStore), 'saveSettled').mockRejectedValue(
       new TypeError('a bug'),
     );
     await publish(BET_SETTLED, settled());
     await waitForDeadLetters(1);
     expect(processing).toHaveBeenCalledTimes(6);
-    const message = await channel.get(TOURNAMENT_DEAD_LETTER_QUEUE, {
+    const message = await channel.get(BET_EVENTS_DEAD_LETTER_QUEUE, {
       noAck: true,
     });
     expect(message && message.properties.headers).toMatchObject({
@@ -440,7 +440,7 @@ describe('worker (e2e)', () => {
     await publish(routingKey, body);
     await waitForDeadLetters(1);
 
-    const message = await channel.get(TOURNAMENT_DEAD_LETTER_QUEUE, {
+    const message = await channel.get(BET_EVENTS_DEAD_LETTER_QUEUE, {
       noAck: true,
     });
     if (!message) throw new Error('no dead letter');
@@ -469,7 +469,7 @@ describe('worker (e2e)', () => {
     await waitForCounted(1);
     expect(await getStats()).toMatchObject({ accepted: 1, points: 650 });
     await waitForDeadLetters(1);
-    const left = await channel.get(TOURNAMENT_DEAD_LETTER_QUEUE, {
+    const left = await channel.get(BET_EVENTS_DEAD_LETTER_QUEUE, {
       noAck: true,
     });
     expect(left && left.properties.headers?.error_type).toBe(
@@ -521,7 +521,7 @@ describe('worker (e2e)', () => {
     expect(increase('tournament_player_stats_batch_size_sum')).toBe(1);
   });
 
-  it.each([TOURNAMENT_QUEUE, PLAYER_STATS_QUEUE])(
+  it.each([BET_EVENTS_QUEUE, PLAYER_STATS_QUEUE])(
     'leaves nothing in %s',
     async (name) => {
       const queue = await worker.get(AmqpConnection).channel.checkQueue(name);

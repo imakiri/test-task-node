@@ -30,7 +30,7 @@ export type BetAction = (typeof BET_ACTIONS)[number];
   'bets_amounts_check',
   `stake >= 0 AND win_amount >= 0 AND usd_rate_e8 > 0 AND points_hundredths >= 0`,
 )
-export class Bet {
+export class BetEvent {
   @PrimaryColumn({
     name: 'bet_id',
     type: 'text',

@@ -56,12 +56,32 @@ npm run start:dev:worker   # во втором терминале, когда AP
 
 ## Метрики
 
+Дашборд показывает очереди, скорость и время обработки, отставание итогов, ответы API, процессор и память. Без профилей ниже сервис работает так же, только метрики никто не собирает. Варианта два, выбрать один.
+
+**Grafana нет.** Compose поднимает сервис, Prometheus, cAdvisor и Grafana с готовым дашбордом, вход не нужен:
+
 ```bash
-docker compose --profile monitoring up -d --build --wait   # сервис, Prometheus (localhost:9091) и cAdvisor
-sudo monitoring/install-grafana.sh                         # источник и дашборд в установленную на машине Grafana
+docker compose --profile monitoring-with-grafana up -d --build --wait
 ```
 
-Дашборд: `localhost:3000/d/tournament`. Без профиля `monitoring` сервис работает так же, только метрики никто не собирает. Скрипт перезапускает Grafana, убрать добавленное: `--uninstall`.
+**Grafana уже установлена на этой машине.** Compose поднимает то же самое без Grafana, а скрипт добавляет в вашу источник данных и дашборд и перезапускает её. Саму Grafana он не устанавливает:
+
+```bash
+docker compose --profile monitoring up -d --build --wait
+sudo monitoring/add-dashboard-to-grafana.sh            # убрать добавленное: --remove
+```
+
+Скрипт рассчитан на Grafana из пакета (deb и rpm от Grafana Labs, пакет Arch Linux) под systemd. Если она запущена иначе, подключите файлы из `monitoring/grafana/` сами, как это сделано для контейнера `grafana` в `docker-compose.yml`; адрес Prometheus задаёт переменная `TOURNAMENT_PROMETHEUS_URL`.
+
+В обоих вариантах дашборд открывается на `localhost:3000/d/tournament`, Prometheus на `localhost:9091`. Если порт 3000 занят, подходит второй вариант.
+
+## Несколько воркеров
+
+```bash
+docker compose up -d --build --wait --scale worker=2
+```
+
+Воркеры делят обе очереди, настраивать ничего не нужно (решение 26). Prometheus находит их сам.
 
 ## Конфиг
 

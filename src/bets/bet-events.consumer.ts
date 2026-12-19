@@ -15,13 +15,13 @@ import {
   ERROR_TYPE_HEADER,
   PUBLISH_TIMEOUT_MS,
   republishOptions,
-} from '../messaging/republish.js';
-import { countHeader, RetryPause } from '../messaging/retry-pause.js';
+} from '../messaging/publish-options.js';
+import { readCounterHeader, RetryPause } from '../messaging/retry-pause.js';
 import {
   BET_EVENTS_DEAD_LETTER_EXCHANGE,
   DELIVERY_LIMIT,
-  TOURNAMENT_QUEUE,
-  TOURNAMENT_QUEUE_OPTIONS,
+  BET_EVENTS_QUEUE,
+  BET_EVENTS_QUEUE_OPTIONS,
 } from '../messaging/topology.js';
 import { isTransientError } from '../messaging/transient-error.js';
 import { BetEventsMetrics } from './bet-events.metrics.js';
@@ -54,8 +54,8 @@ export class BetEventsConsumer implements OnApplicationBootstrap {
         );
       },
       {
-        queue: TOURNAMENT_QUEUE,
-        queueOptions: TOURNAMENT_QUEUE_OPTIONS,
+        queue: BET_EVENTS_QUEUE,
+        queueOptions: BET_EVENTS_QUEUE_OPTIONS,
         // The processor parses the body itself to tell a bad body from other errors.
         deserializer: () => undefined,
         errorHandler: (channel, message, error: unknown) =>
@@ -81,7 +81,7 @@ export class BetEventsConsumer implements OnApplicationBootstrap {
       isTransientError(error.cause);
     if (
       !isTransient &&
-      countHeader(message, 'x-delivery-count') >= DELIVERY_LIMIT
+      readCounterHeader(message, 'x-delivery-count') >= DELIVERY_LIMIT
     ) {
       return this.deadLetter(
         channel,

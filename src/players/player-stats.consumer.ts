@@ -8,7 +8,7 @@ import {
   PLAYER_STATS_QUEUE_OPTIONS,
 } from '../messaging/topology.js';
 import { PlayerStatsMetrics } from './player-stats.metrics.js';
-import type { PlayerStatsMessage } from './player-stats.queue.js';
+import type { PlayerStatsMessage } from './player-stats.publisher.js';
 import { PlayerStatsUpdater } from './player-stats.updater.js';
 
 /**
@@ -21,7 +21,7 @@ export class PlayerStatsConsumer implements OnApplicationBootstrap {
   private readonly batches = new BatchCollector(
     async (events: PlayerStatsMessage[]) => {
       await this.metrics.measureBatch(events.length, () =>
-        this.updater.countEvents(events),
+        this.updater.addToTotals(events),
       );
       return events.map(() => undefined);
     },

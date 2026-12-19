@@ -2,11 +2,11 @@ import type { RabbitMQConfig } from '@golevelup/nestjs-rabbitmq';
 
 export const BET_EVENTS_EXCHANGE = 'bet_events';
 /** Leads only to our queue: other consumers of bet_events must not see replayed events. */
-export const TOURNAMENT_REPLAY_EXCHANGE = 'tournament_bet_events_replay';
+export const BET_EVENTS_REPLAY_EXCHANGE = 'tournament_bet_events_replay';
 export const BET_EVENTS_DEAD_LETTER_EXCHANGE = 'bet_events_dead_letter';
 
-export const TOURNAMENT_QUEUE = 'tournament_bet_events';
-export const TOURNAMENT_DEAD_LETTER_QUEUE = 'tournament_bet_events_dead_letter';
+export const BET_EVENTS_QUEUE = 'tournament_bet_events';
+export const BET_EVENTS_DEAD_LETTER_QUEUE = 'tournament_bet_events_dead_letter';
 
 /** Saved events that have to be added to player_stats. Only the worker publishes here. */
 export const PLAYER_STATS_QUEUE = 'tournament_player_stats';
@@ -20,7 +20,7 @@ export const BET_ROLLBACK = 'bet.rollback';
  */
 export const DELIVERY_LIMIT = 5;
 
-export const TOURNAMENT_QUEUE_OPTIONS = {
+export const BET_EVENTS_QUEUE_OPTIONS = {
   durable: true,
   arguments: {
     'x-queue-type': 'quorum',
@@ -43,7 +43,7 @@ export const topology = {
   exchanges: [
     { name: BET_EVENTS_EXCHANGE, type: 'topic', options: { durable: true } },
     {
-      name: TOURNAMENT_REPLAY_EXCHANGE,
+      name: BET_EVENTS_REPLAY_EXCHANGE,
       type: 'direct',
       options: { durable: true },
     },
@@ -56,23 +56,23 @@ export const topology = {
   queues: [
     { name: PLAYER_STATS_QUEUE, options: PLAYER_STATS_QUEUE_OPTIONS },
     {
-      name: TOURNAMENT_DEAD_LETTER_QUEUE,
+      name: BET_EVENTS_DEAD_LETTER_QUEUE,
       exchange: BET_EVENTS_DEAD_LETTER_EXCHANGE,
       routingKey: '',
       options: { durable: true, arguments: { 'x-queue-type': 'quorum' } },
     },
     {
-      name: TOURNAMENT_QUEUE,
+      name: BET_EVENTS_QUEUE,
       exchange: BET_EVENTS_EXCHANGE,
       routingKey: [BET_SETTLED, BET_ROLLBACK],
-      options: TOURNAMENT_QUEUE_OPTIONS,
+      options: BET_EVENTS_QUEUE_OPTIONS,
     },
     // The same queue once more: an entry binds it to one exchange.
     {
-      name: TOURNAMENT_QUEUE,
-      exchange: TOURNAMENT_REPLAY_EXCHANGE,
+      name: BET_EVENTS_QUEUE,
+      exchange: BET_EVENTS_REPLAY_EXCHANGE,
       routingKey: [BET_SETTLED, BET_ROLLBACK],
-      options: TOURNAMENT_QUEUE_OPTIONS,
+      options: BET_EVENTS_QUEUE_OPTIONS,
     },
   ],
 } satisfies Pick<RabbitMQConfig, 'exchanges' | 'queues'>;

@@ -1,11 +1,12 @@
-# The prometheus container of docker-compose.yml.
-# Installed by monitoring/install-grafana.sh into <grafana provisioning>/datasources/tournament.yml.
+# The prometheus container of docker-compose.yml. Its address depends on where Grafana runs:
+# docker-compose.yml sets the variable for the grafana container, add-dashboard-to-grafana.sh
+# writes the address in its place.
 apiVersion: 1
 datasources:
   - name: Prometheus tournament
     uid: tournament-prometheus
     type: prometheus
     access: proxy
-    url: http://127.0.0.1:9091
+    url: $TOURNAMENT_PROMETHEUS_URL
     jsonData:
       timeInterval: 1s

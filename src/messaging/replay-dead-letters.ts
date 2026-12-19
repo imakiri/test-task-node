@@ -1,9 +1,9 @@
 import type { ConfirmChannel, GetMessage, Message } from 'amqplib';
 import type { ErrorType } from './bet-event-errors.js';
-import { ERROR_TYPE_HEADER, republishOptions } from './republish.js';
+import { ERROR_TYPE_HEADER, republishOptions } from './publish-options.js';
 import {
-  TOURNAMENT_REPLAY_EXCHANGE,
-  TOURNAMENT_DEAD_LETTER_QUEUE,
+  BET_EVENTS_REPLAY_EXCHANGE,
+  BET_EVENTS_DEAD_LETTER_QUEUE,
 } from './topology.js';
 
 /**
@@ -16,7 +16,7 @@ export async function replayDeadLetters(
   errorType: ErrorType,
 ): Promise<{ replayed: number; unroutable: number; left: number }> {
   const { messageCount } = await channel.checkQueue(
-    TOURNAMENT_DEAD_LETTER_QUEUE,
+    BET_EVENTS_DEAD_LETTER_QUEUE,
   );
   // Held without ack until the end, otherwise the queue would hand them out again.
   const left: GetMessage[] = [];
@@ -30,7 +30,7 @@ export async function replayDeadLetters(
 
   try {
     for (let i = 0; i < messageCount; i++) {
-      const message = await channel.get(TOURNAMENT_DEAD_LETTER_QUEUE);
+      const message = await channel.get(BET_EVENTS_DEAD_LETTER_QUEUE);
       if (!message) break;
       if (message.properties.headers?.[ERROR_TYPE_HEADER] !== errorType) {
         left.push(message);
@@ -39,7 +39,7 @@ export async function replayDeadLetters(
 
       returned = undefined;
       channel.publish(
-        TOURNAMENT_REPLAY_EXCHANGE,
+        BET_EVENTS_REPLAY_EXCHANGE,
         message.fields.routingKey,
         message.content,
         { ...republishOptions(message), mandatory: true },

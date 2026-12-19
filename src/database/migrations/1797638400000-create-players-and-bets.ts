@@ -10,7 +10,7 @@ export class CreatePlayersAndBets1797638400000 implements MigrationInterface {
       )
     `);
 
-    // One row per bet event; see the comment in bet.entity.ts.
+    // One row per bet event; see the comment in bet-event.entity.ts.
     await queryRunner.query(`
       CREATE TABLE bets (
         bet_id      text        NOT NULL,

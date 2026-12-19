@@ -7,7 +7,7 @@ import { MetricsServer } from './metrics.server.js';
 /** Registry of the process and the port it is read from. The port differs between processes. */
 @Module({})
 export class MetricsModule {
-  static forPort(variable: MetricsPortVariable): DynamicModule {
+  static forPortVariable(variable: MetricsPortVariable): DynamicModule {
     return {
       module: MetricsModule,
       global: true,

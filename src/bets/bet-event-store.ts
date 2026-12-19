@@ -9,7 +9,7 @@ import { PermanentBetEventError } from '../messaging/bet-event-errors.js';
 import { isTransientError } from '../messaging/transient-error.js';
 import { Player } from '../players/player.entity.js';
 import { BetEventsMetrics } from './bet-events.metrics.js';
-import { Bet } from './bet.entity.js';
+import { BetEvent } from './bet-event.entity.js';
 
 export interface SettledInUsd {
   usdRateE8: bigint;
@@ -17,7 +17,8 @@ export interface SettledInUsd {
   netWinUsdCents: bigint;
 }
 
-type NewBet = Partial<Bet> & Pick<Bet, 'betId' | 'betAction' | 'playerId'>;
+type NewBetEvent = Partial<BetEvent> &
+  Pick<BetEvent, 'betId' | 'betAction' | 'playerId'>;
 
 type Comparison = 'new' | 'duplicate' | 'conflict';
 
@@ -30,9 +31,9 @@ type ConflictErrorType =
  * be delivered any number of times. See DECISIONS.md, 23.
  */
 @Injectable()
-export class BetStore {
-  private readonly batches = new BatchCollector((bets: NewBet[]) =>
-    this.saveBatch(bets),
+export class BetEventStore {
+  private readonly batches = new BatchCollector((events: NewBetEvent[]) =>
+    this.saveBatch(events),
   );
 
   constructor(
@@ -70,70 +71,74 @@ export class BetStore {
   }
 
   private async save(
-    bet: NewBet,
+    event: NewBetEvent,
     conflictErrorType: ConflictErrorType,
   ): Promise<void> {
-    const result = await this.batches.add(bet);
+    const result = await this.batches.add(event);
     if (result instanceof Error) throw result;
     if (result === 'conflict') {
       throw new PermanentBetEventError(
         conflictErrorType,
-        `bet ${bet.betId} is already saved with other data`,
+        `bet ${event.betId} is already saved with other data`,
       );
     }
   }
 
   /**
-   * Returns a result per bet. One bet that the database refuses fails the whole statement, so the
-   * batch is halved until that bet is alone and the others are saved.
+   * Returns a result per event. One that the database refuses fails the whole statement, so the
+   * batch is halved until that event is alone and the others are saved.
    */
-  private async saveBatch(bets: NewBet[]): Promise<(Comparison | Error)[]> {
+  private async saveBatch(
+    events: NewBetEvent[],
+  ): Promise<(Comparison | Error)[]> {
     try {
-      return await this.metrics.measureSaveBatch(bets.length, () =>
-        this.compareAndInsert(bets),
+      return await this.metrics.measureSaveBatch(events.length, () =>
+        this.compareAndInsert(events),
       );
     } catch (error) {
       if (isTransientError(error)) throw error;
-      if (bets.length === 1) return [error as Error];
-      const middle = Math.ceil(bets.length / 2);
+      if (events.length === 1) return [error as Error];
+      const middle = Math.ceil(events.length / 2);
       return [
-        ...(await this.saveBatch(bets.slice(0, middle))),
-        ...(await this.saveBatch(bets.slice(middle))),
+        ...(await this.saveBatch(events.slice(0, middle))),
+        ...(await this.saveBatch(events.slice(middle))),
       ];
     }
   }
 
-  private async compareAndInsert(bets: NewBet[]): Promise<Comparison[]> {
-    const comparisons = await this.compareWithSaved(bets);
-    const newBets = bets.filter((_, i) => comparisons[i] === 'new');
-    if (newBets.length === 0) return comparisons;
-    if ((await this.insert(newBets)) === newBets.length) return comparisons;
+  private async compareAndInsert(events: NewBetEvent[]): Promise<Comparison[]> {
+    const comparisons = await this.compareWithSaved(events);
+    const newEvents = events.filter((_, i) => comparisons[i] === 'new');
+    if (newEvents.length === 0) return comparisons;
+    if ((await this.insert(newEvents)) === newEvents.length) return comparisons;
     // Another batch has saved some of these events in between.
-    return this.compareWithSaved(bets);
+    return this.compareWithSaved(events);
   }
 
-  /** Compares every bet with the saved ones and with those before it in the batch. */
-  private async compareWithSaved(bets: NewBet[]): Promise<Comparison[]> {
-    const saved = await this.dataSource.manager.findBy(Bet, {
-      betId: In([...new Set(bets.map(({ betId }) => betId))]),
+  /** Compares every event with the saved ones and with those before it in the batch. */
+  private async compareWithSaved(events: NewBetEvent[]): Promise<Comparison[]> {
+    const saved = await this.dataSource.manager.findBy(BetEvent, {
+      betId: In([...new Set(events.map(({ betId }) => betId))]),
     });
-    const known = new Map<string, NewBet[]>();
-    const remember = (bet: NewBet) => {
-      known.set(bet.betId, [...(known.get(bet.betId) ?? []), bet]);
+    const known = new Map<string, NewBetEvent[]>();
+    const remember = (event: NewBetEvent) => {
+      known.set(event.betId, [...(known.get(event.betId) ?? []), event]);
     };
     saved.forEach(remember);
-    return bets.map((bet) => {
-      const comparison = compare(bet, known.get(bet.betId) ?? []);
-      if (comparison === 'new') remember(bet);
+    return events.map((event) => {
+      const comparison = compare(event, known.get(event.betId) ?? []);
+      if (comparison === 'new') remember(event);
       return comparison;
     });
   }
 
-  /** Returns how many bets were not saved yet. */
-  private async insert(bets: NewBet[]): Promise<number> {
+  /** Returns how many events were not saved yet. */
+  private async insert(events: NewBetEvent[]): Promise<number> {
     // Batches that run at the same time lock rows in the same order, so there is no deadlock.
-    const playerIds = [...new Set(bets.map(({ playerId }) => playerId))].sort();
-    const sortedBets = bets.toSorted(
+    const playerIds = [
+      ...new Set(events.map(({ playerId }) => playerId)),
+    ].sort();
+    const sortedEvents = events.toSorted(
       (a, b) =>
         compareStrings(a.betId, b.betId) ||
         compareStrings(a.betAction, b.betAction),
@@ -148,25 +153,28 @@ export class BetStore {
     const result = await this.dataSource
       .createQueryBuilder()
       .insert()
-      .into(Bet)
-      .values(sortedBets)
+      .into(BetEvent)
+      .values(sortedEvents)
       .orIgnore()
       .returning('bet_id')
+      // By default TypeORM writes the returned rows into the events one after another. The rows that
+      // were skipped are not returned, so events would get the bet_id of other events.
+      .updateEntity(false)
       .execute();
     return (result.raw as unknown[]).length;
   }
 }
 
-/** Compares a bet with the known events of the same bet_id. */
-function compare(bet: NewBet, known: NewBet[]): Comparison {
-  if (known.some((row) => row.playerId !== bet.playerId)) return 'conflict';
-  const sameAction = known.find((row) => row.betAction === bet.betAction);
+/** Compares an event with the known ones of the same bet_id. */
+function compare(event: NewBetEvent, known: NewBetEvent[]): Comparison {
+  if (known.some((row) => row.playerId !== event.playerId)) return 'conflict';
+  const sameAction = known.find((row) => row.betAction === event.betAction);
   if (!sameAction) return 'new';
-  return hasSameEventData(sameAction, bet) ? 'duplicate' : 'conflict';
+  return hasSameEventData(sameAction, event) ? 'duplicate' : 'conflict';
 }
 
 /** The rate may have changed since the first delivery, so only the data of the event counts. */
-function hasSameEventData(a: NewBet, b: NewBet): boolean {
+function hasSameEventData(a: NewBetEvent, b: NewBetEvent): boolean {
   return (
     (a.currency ?? null) === (b.currency ?? null) &&
     (a.stake ?? null) === (b.stake ?? null) &&

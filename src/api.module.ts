@@ -15,7 +15,7 @@ import { MetricsModule } from './metrics/metrics.module.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: apiEnvSchema }),
     DatabaseModule,
-    MetricsModule.forPort('API_METRICS_PORT'),
+    MetricsModule.forPortVariable('API_METRICS_PORT'),
     LeaderboardModule,
   ],
 })

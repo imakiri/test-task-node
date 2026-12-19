@@ -4,7 +4,7 @@ import {
   USD_RATE_DECIMAL_PLACES,
 } from '../config/currency-rates.js';
 
-export interface TotalsCheck {
+export interface TotalsCheckResult {
   /** Number of violations by invariant. All must be 0 at any moment, also under load. */
   violations: Record<string, number>;
   /** Saved events that wait in the queue. 0 when the worker has nothing left to do. */
@@ -18,7 +18,7 @@ export interface TotalsCheck {
 export async function checkTotals(
   dataSource: DataSource,
   rates: CurrencyRates,
-): Promise<TotalsCheck> {
+): Promise<TotalsCheckResult> {
   return dataSource.transaction('REPEATABLE READ', async (manager) => {
     await manager.query('SET TRANSACTION READ ONLY');
     const count = async (from: string, parameters?: unknown[]) => {

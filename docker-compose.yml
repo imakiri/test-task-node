@@ -66,11 +66,12 @@ services:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
 
-  # Monitoring, started only on request: docker compose --profile monitoring up. The dashboard for
-  # Grafana is in monitoring/.
+  # Monitoring, started only on request by one of two profiles: monitoring-with-grafana has
+  # everything, monitoring is for those who add the dashboard to a Grafana of their own with
+  # monitoring/add-dashboard-to-grafana.sh.
   prometheus:
     image: prom/prometheus:v3.16.0
-    profiles: [monitoring]
+    profiles: [monitoring, monitoring-with-grafana]
     ports: ['127.0.0.1:9091:9090']
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -79,7 +80,7 @@ services:
   # CPU and memory of the containers. It needs the Docker socket to know their names.
   cadvisor:
     image: ghcr.io/google/cadvisor:0.60.3
-    profiles: [monitoring]
+    profiles: [monitoring, monitoring-with-grafana]
     command:
       - --docker_only
       - --housekeeping_interval=1s
@@ -91,6 +92,26 @@ services:
       - /sys:/sys:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/docker:/var/lib/docker:ro
+
+  # Shows the dashboard without a login. Keeps nothing: all it needs is in monitoring/grafana/.
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [monitoring-with-grafana]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      TOURNAMENT_PROMETHEUS_URL: http://prometheus:9090
+    ports: ['127.0.0.1:3000:3000']
+    volumes:
+      - ./monitoring/grafana/datasource.yml:/etc/grafana/provisioning/datasources/tournament.yml:ro
+      - ./monitoring/grafana/dashboard-provider.yml:/etc/grafana/provisioning/dashboards/tournament.yml:ro
+      - ./monitoring/grafana/dashboard.json:/var/lib/grafana/dashboards/tournament/tournament.json:ro
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/api/health']
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
 volumes:
   prometheus_data:

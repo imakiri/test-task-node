@@ -15,10 +15,10 @@ import {
   PermanentBetEventError,
 } from '../messaging/bet-event-errors.js';
 import { BET_ROLLBACK, BET_SETTLED } from '../messaging/topology.js';
-import { PlayerStatsQueue } from '../players/player-stats.queue.js';
+import { PlayerStatsPublisher } from '../players/player-stats.publisher.js';
 import { BetEventsMetrics } from './bet-events.metrics.js';
-import type { BetAction } from './bet.entity.js';
-import { BetStore, type SettledInUsd } from './bet-store.js';
+import type { BetAction } from './bet-event.entity.js';
+import { BetEventStore, type SettledInUsd } from './bet-event-store.js';
 import { toUsdCents } from './usd-cents.js';
 
 /**
@@ -30,8 +30,8 @@ import { toUsdCents } from './usd-cents.js';
 export class BetEventsProcessor {
   constructor(
     @Inject(CURRENCY_RATES) private readonly rates: CurrencyRates,
-    private readonly store: BetStore,
-    private readonly statsQueue: PlayerStatsQueue,
+    private readonly store: BetEventStore,
+    private readonly statsPublisher: PlayerStatsPublisher,
     private readonly metrics: BetEventsMetrics,
   ) {}
 
@@ -70,7 +70,7 @@ export class BetEventsProcessor {
     betAction: BetAction,
   ): Promise<void> {
     return this.runStep('publish_stats_message', () =>
-      this.statsQueue.publish({ bet_id: betId, bet_action: betAction }),
+      this.statsPublisher.publish({ bet_id: betId, bet_action: betAction }),
     );
   }
 

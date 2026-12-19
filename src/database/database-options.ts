@@ -1,6 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
-import { BetCounted } from '../bets/bet-counted.entity.js';
-import { Bet } from '../bets/bet.entity.js';
+import { CountedBetEvent } from '../bets/counted-bet-event.entity.js';
+import { BetEvent } from '../bets/bet-event.entity.js';
 import { PlayerStats } from '../players/player-stats.entity.js';
 import { Player } from '../players/player.entity.js';
 import { CreatePlayersAndBets1797638400000 } from './migrations/1797638400000-create-players-and-bets.js';
@@ -19,7 +19,7 @@ export function databaseOptions(url: string): DataSourceOptions {
     url,
     // Without it a connection to an unreachable server waits forever.
     connectTimeoutMS: 5_000,
-    entities: [Player, PlayerStats, Bet, BetCounted],
+    entities: [Player, PlayerStats, BetEvent, CountedBetEvent],
     migrations: [
       CreatePlayersAndBets1797638400000,
       StorePointsInHundredths1797642000000,

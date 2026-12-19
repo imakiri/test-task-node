@@ -1,12 +1,12 @@
 import { Entity, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
-import { Bet, type BetAction } from './bet.entity.js';
+import { BetEvent, type BetAction } from './bet-event.entity.js';
 
 /**
  * Events that are included in player_stats. The queue may deliver an update of the totals more
  * than once, and the key here lets only the first one through.
  */
 @Entity('bets_counted')
-export class BetCounted {
+export class CountedBetEvent {
   @PrimaryColumn({
     name: 'bet_id',
     type: 'text',
@@ -21,7 +21,7 @@ export class BetCounted {
   })
   betAction: BetAction;
 
-  @ManyToOne(() => Bet)
+  @ManyToOne(() => BetEvent)
   @JoinColumn([
     {
       name: 'bet_id',
@@ -34,5 +34,5 @@ export class BetCounted {
       foreignKeyConstraintName: 'bets_counted_bet_fkey',
     },
   ])
-  bet?: Bet;
+  betEvent?: BetEvent;
 }

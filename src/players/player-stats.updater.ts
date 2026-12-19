@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { PlayerStatsMessage } from './player-stats.queue.js';
+import type { PlayerStatsMessage } from './player-stats.publisher.js';
 
 /**
  * Adds a batch of saved events to the totals of their players. An event is added once, however
@@ -11,7 +11,7 @@ export class PlayerStatsUpdater {
   constructor(private readonly dataSource: DataSource) {}
 
   /** Returns the lag of every event it has added: seconds since the event was saved. */
-  async countEvents(events: PlayerStatsMessage[]): Promise<number[]> {
+  async addToTotals(events: PlayerStatsMessage[]): Promise<number[]> {
     return this.dataSource.transaction(async (manager) => {
       // Makes batches of all workers go one by one. Does not block reads, so the API goes on.
       await manager.query(

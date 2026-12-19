@@ -10,7 +10,7 @@ import { MetricsModule } from './metrics/metrics.module.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validationSchema: workerEnvSchema }),
     DatabaseModule,
-    MetricsModule.forPort('WORKER_METRICS_PORT'),
+    MetricsModule.forPortVariable('WORKER_METRICS_PORT'),
     BetsModule,
   ],
 })
