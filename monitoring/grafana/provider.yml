@@ -1,0 +1,9 @@
+# Installed by monitoring/install-grafana.sh into <grafana provisioning>/dashboards/tournament.yml.
+apiVersion: 1
+providers:
+  - name: tournament
+    folder: tournament
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards/tournament

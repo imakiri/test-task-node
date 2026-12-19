@@ -1,0 +1,98 @@
+name: tournament
+
+x-app: &app
+  build: .
+  image: tournament-app
+  environment: &app-environment
+    DATABASE_URL: postgres://tournament:tournament@postgres:5432/tournament
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: tournament
+      POSTGRES_PASSWORD: tournament
+      POSTGRES_DB: tournament
+    ports: ['127.0.0.1:5432:5432']
+    volumes: ['postgres_data:/var/lib/postgresql']
+    healthcheck:
+      # -h: during the first start the init server listens on the socket only
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'tournament']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: tournament
+      RABBITMQ_DEFAULT_PASS: tournament
+      # Refreshes the metrics of queues every second, by default every 5.
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -rabbit collect_statistics_interval 1000 -rabbit quorum_tick_interval 1000
+    ports: ['127.0.0.1:5672:5672', '127.0.0.1:15672:15672']
+    volumes: ['rabbitmq_data:/var/lib/rabbitmq']
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: ['node', 'node_modules/typeorm/cli.js', 'migration:run', '-d', 'dist/database/data-source.js']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ['node', 'dist/main-api.js']
+    environment:
+      <<: *app-environment
+      PORT: 3100
+      API_METRICS_PORT: 9464
+    ports: ['127.0.0.1:3100:3100']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    command: ['node', 'dist/main-worker.js']
+    environment:
+      <<: *app-environment
+      RABBITMQ_URL: amqp://tournament:tournament@rabbitmq:5672
+      WORKER_METRICS_PORT: 9465
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  # Monitoring, started only on request: docker compose --profile monitoring up. The dashboard for
+  # Grafana is in monitoring/.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [monitoring]
+    ports: ['127.0.0.1:9091:9090']
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  # CPU and memory of the containers. It needs the Docker socket to know their names.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.60.3
+    profiles: [monitoring]
+    command:
+      - --docker_only
+      - --housekeeping_interval=1s
+      - --allow_dynamic_housekeeping=false
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker:/var/lib/docker:ro
+
+volumes:
+  prometheus_data:
+  postgres_data:
+  rabbitmq_data:

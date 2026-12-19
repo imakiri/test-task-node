@@ -1,0 +1,30 @@
+# Config of the prometheus container in docker-compose.yml. It reaches the other containers by
+# their names, so the metrics ports are not published on the machine.
+global:
+  # RabbitMQ and cAdvisor refresh their numbers every second too, see docker-compose.yml.
+  scrape_interval: 1s
+  evaluation_interval: 15s
+scrape_configs:
+  - job_name: tournament_api
+    static_configs:
+      - targets: ['api:9464']
+  - job_name: tournament_worker
+    static_configs:
+      - targets: ['worker:9465']
+  # The plain /metrics of RabbitMQ has no labels for queues. The virtual host "/" leaves out the
+  # queues of the integration tests.
+  - job_name: tournament_rabbitmq
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics, queue_delivery_metrics, channel_queue_exchange_metrics]
+      vhost: ['/']
+    static_configs:
+      - targets: ['rabbitmq:15692']
+  # Sees every container of the machine, only those of this service are kept.
+  - job_name: tournament_cadvisor
+    static_configs:
+      - targets: ['cadvisor:8080']
+    metric_relabel_configs:
+      - source_labels: [container_label_com_docker_compose_project]
+        regex: tournament
+        action: keep
