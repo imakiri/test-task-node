@@ -1,62 +1,49 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import type { PlayerStatsMessage } from './player-stats.publisher.js';
+import type { EntityManager } from 'typeorm';
+import type { BetAction } from '../bets/bet-event.entity.js';
 
-/**
- * Any number that no other advisory lock in this database uses. Not LOCK TABLE: that one keeps
- * autovacuum away from player_stats, see DECISIONS.md, 27. The comments on the tables name this
- * number, change them in a migration together with it.
- */
-const PLAYER_STATS_LOCK_KEY = 1;
+/** Key of a row in bets. */
+export interface SavedEvent {
+  bet_id: string;
+  bet_action: BetAction;
+}
 
-/**
- * Adds a batch of saved events to the totals of their players. An event is added once, however
- * many times it is asked for, and the order of events does not matter. See DECISIONS.md, 2.
- */
+/** Keeps the totals of players in step with bets, in the transaction that saves the events. */
 @Injectable()
 export class PlayerStatsUpdater {
-  constructor(private readonly dataSource: DataSource) {}
+  /**
+   * Goes before saving. Batches with common players go one by one, so a batch sees the other event
+   * of a bet if it is saved. All lock in the same order, so there is no deadlock.
+   */
+  async lockPlayers(
+    manager: EntityManager,
+    playerIds: string[],
+  ): Promise<void> {
+    // Not FOR UPDATE: it would wait for the foreign key checks of other batches.
+    await manager.query(
+      `SELECT FROM players WHERE player_id = ANY($1::text[])
+       ORDER BY player_id FOR NO KEY UPDATE`,
+      [playerIds],
+    );
+  }
 
-  /** Returns the lag of every event it has added: seconds since the event was saved. */
-  async addToTotals(events: PlayerStatsMessage[]): Promise<number[]> {
-    return this.dataSource.transaction(async (manager) => {
-      // Makes batches of all workers go one by one. Does not block reads, so the API goes on.
-      await manager.query('SELECT pg_advisory_xact_lock($1)', [
-        PLAYER_STATS_LOCK_KEY,
-      ]);
-
-      // Skips the events counted before and repeats within the batch.
-      const newEvents = await manager.query<PlayerStatsMessage[]>(
-        `INSERT INTO bets_counted (bet_id, bet_action)
-         SELECT * FROM unnest($1::text[], $2::text[])
-         ON CONFLICT DO NOTHING
-         RETURNING bet_id, bet_action`,
-        toColumns(events),
-      );
-      if (newEvents.length === 0) return [];
-
-      // Not an upsert of the changes: a negative one would break the CHECK on points before
-      // PostgreSQL looks for the existing row.
-      await manager.query(
-        `INSERT INTO player_stats (player_id)
-         SELECT DISTINCT player_id
-         FROM bets
-         JOIN unnest($1::text[], $2::text[]) AS new_events (bet_id, bet_action)
-           USING (bet_id, bet_action)
-         ON CONFLICT DO NOTHING`,
-        toColumns(newEvents),
-      );
-      await manager.query(ADD_NEW_EVENTS, toColumns(newEvents));
-
-      const rows = await manager.query<{ lag: number }[]>(
-        `SELECT extract(epoch FROM clock_timestamp() - received_at)::float8 AS lag
-         FROM bets
-         JOIN unnest($1::text[], $2::text[]) AS new_events (bet_id, bet_action)
-           USING (bet_id, bet_action)`,
-        toColumns(newEvents),
-      );
-      return rows.map(({ lag }) => lag);
-    });
+  /** Goes after saving. Takes only the events that this transaction has saved. */
+  async addToTotals(
+    manager: EntityManager,
+    newEvents: SavedEvent[],
+  ): Promise<void> {
+    // Not an upsert of the changes: a negative one would break the CHECK on points before
+    // PostgreSQL looks for the existing row.
+    await manager.query(
+      `INSERT INTO player_stats (player_id)
+       SELECT DISTINCT player_id
+       FROM bets
+       JOIN unnest($1::text[], $2::text[]) AS new_events (bet_id, bet_action)
+         USING (bet_id, bet_action)
+       ON CONFLICT DO NOTHING`,
+      toColumns(newEvents),
+    );
+    await manager.query(ADD_NEW_EVENTS, toColumns(newEvents));
   }
 }
 
@@ -82,10 +69,6 @@ const ADD_NEW_EVENTS = `
     UNION ALL
     SELECT settled.player_id, 'subtract_cancelled', -settled.points_hundredths, -settled.net_win_usd_cents
     FROM (SELECT DISTINCT bet_id FROM new_events) changed_bets
-    JOIN bets_counted counted_settled
-      ON counted_settled.bet_id = changed_bets.bet_id AND counted_settled.bet_action = 'settled'
-    JOIN bets_counted counted_rollback
-      ON counted_rollback.bet_id = changed_bets.bet_id AND counted_rollback.bet_action = 'rollback'
     JOIN bets settled
       ON settled.bet_id = changed_bets.bet_id AND settled.bet_action = 'settled'
     JOIN bets cancelled
@@ -112,7 +95,7 @@ const ADD_NEW_EVENTS = `
   WHERE player_stats.player_id = player_changes.player_id`;
 
 /** One array per column: the form unnest() takes. */
-function toColumns(events: PlayerStatsMessage[]): [string[], string[]] {
+function toColumns(events: SavedEvent[]): [string[], string[]] {
   return [
     events.map(({ bet_id }) => bet_id),
     events.map(({ bet_action }) => bet_action),

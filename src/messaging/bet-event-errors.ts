@@ -13,7 +13,6 @@ export const ERROR_TYPES = [
   'save_settled.unexpected',
   'save_rollback.data_conflict',
   'save_rollback.unexpected',
-  'publish_stats_message.unexpected',
 ] as const;
 
 export type ErrorType = (typeof ERROR_TYPES)[number];

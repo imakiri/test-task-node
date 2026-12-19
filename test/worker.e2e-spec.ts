@@ -20,14 +20,11 @@ import {
   BET_EVENTS_EXCHANGE,
   BET_ROLLBACK,
   BET_SETTLED,
-  PLAYER_STATS_QUEUE,
   BET_EVENTS_DEAD_LETTER_QUEUE,
   BET_EVENTS_QUEUE,
 } from '../src/messaging/topology.js';
-import { PlayerStatsPublisher } from '../src/players/player-stats.publisher.js';
 import { checkTotals } from '../src/players/check-totals.js';
 import { PlayerStatsUpdater } from '../src/players/player-stats.updater.js';
-import { TransientError } from '../src/messaging/transient-error.js';
 import { WorkerModule } from '../src/worker.module.js';
 import { readMetrics } from './read-metrics.js';
 
@@ -87,7 +84,7 @@ describe('worker (e2e)', () => {
     rates.clear();
     rates.set(840, { minorUnitDigits: 2, usdRateE8: 100_000_000n });
     rates.set(978, { minorUnitDigits: 2, usdRateE8: 108_000_000n });
-    await database.query('TRUNCATE players, player_stats, bets, bets_counted');
+    await database.query('TRUNCATE players, player_stats, bets');
     await channel.purgeQueue(BET_EVENTS_DEAD_LETTER_QUEUE);
   });
 
@@ -114,27 +111,8 @@ describe('worker (e2e)', () => {
     );
   }
 
-  /** The same for stats messages, which come in batches. */
-  async function waitForCounted(count: number): Promise<void> {
-    await vi.waitFor(
-      () => {
-        const done = counting.mock.calls
-          .filter((_, i) => {
-            const result = counting.mock.settledResults[i];
-            return result && result.type !== 'incomplete';
-          })
-          .flatMap(([events]) => events);
-        expect(done).toHaveLength(count);
-      },
-      { timeout: 15_000, interval: 10 },
-    );
-  }
-
-  /** Waits for events that are all saved and passed on to the stats queue. */
-  async function waitForEvents(count: number): Promise<void> {
-    await waitForProcessed(count);
-    await waitForCounted(count);
-  }
+  /** An event is counted in the transaction that saves it. */
+  const waitForEvents = waitForProcessed;
 
   async function waitForDeadLetters(count: number): Promise<void> {
     await vi.waitFor(
@@ -241,76 +219,25 @@ describe('worker (e2e)', () => {
     });
   });
 
-  it('counts a saved bet after a failure to pass it on', async () => {
-    vi.spyOn(worker.get(PlayerStatsPublisher), 'publish').mockRejectedValueOnce(
-      new TransientError('no confirm'),
-    );
+  it('does not save an event that it fails to count', async () => {
+    const error = Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+    let savedAfterFailure: unknown;
+    counting.mockImplementationOnce(() => Promise.reject(error));
+    processing.mockImplementationOnce(async (routingKey, body) => {
+      try {
+        await BetEventsProcessor.prototype.process.call(
+          worker.get(BetEventsProcessor),
+          routingKey,
+          body,
+        );
+      } finally {
+        savedAfterFailure = await database.query('SELECT * FROM bets');
+      }
+    });
     await publish(BET_SETTLED, settled());
     await waitForProcessed(2);
-    await waitForCounted(1);
+    expect(savedAfterFailure).toEqual([]);
     expect(await getStats()).toMatchObject({ accepted: 1, points: 1350 });
-  });
-
-  it('counts an event once when the stats queue delivers it again', async () => {
-    const event = settled();
-    await publish(BET_SETTLED, event);
-    await waitForEvents(1);
-    for (let i = 0; i < 2; i++) {
-      await worker
-        .get(PlayerStatsPublisher)
-        .publish({ bet_id: event.betId, bet_action: 'settled' });
-    }
-    await waitForCounted(3);
-    expect(await getStats()).toMatchObject({ accepted: 1, points: 1350 });
-  });
-
-  it('counts a batch with repeats, cancelled bets and several players', async () => {
-    const store = worker.get(BetEventStore);
-    const usd = {
-      usdRateE8: 100_000_000n,
-      pointsHundredths: 1_000n,
-      netWinUsdCents: 600n,
-    };
-    const save = async (playerId: string) => {
-      const event = settled({ playerId });
-      await store.saveSettled(event, usd);
-      return { bet_id: event.betId, bet_action: 'settled' as const };
-    };
-    const cancel = async (bet: { bet_id: string }, playerId: string) => {
-      await store.saveRollback({ betId: bet.bet_id, playerId });
-      return { bet_id: bet.bet_id, bet_action: 'rollback' as const };
-    };
-    const kept = await save('player-a');
-    const cancelledTogether = await save('player-a');
-    const cancelledLater = await save('player-b');
-    const batch = [
-      kept,
-      kept,
-      await cancel(cancelledTogether, 'player-a'),
-      cancelledTogether,
-      cancelledLater,
-    ];
-
-    // Several workers may get the same messages at the same time.
-    const updater = worker.get(PlayerStatsUpdater);
-    await Promise.all(
-      Array.from({ length: 5 }, () => updater.addToTotals(batch)),
-    );
-    expect(await getStats('player-a')).toEqual({
-      accepted: 2,
-      cancelled: 1,
-      points: 1_000,
-      net_win: 600,
-    });
-    expect(await getStats('player-b')).toMatchObject({ points: 1_000 });
-
-    await updater.addToTotals([await cancel(cancelledLater, 'player-b')]);
-    expect(await getStats('player-b')).toEqual({
-      accepted: 1,
-      cancelled: 1,
-      points: 0,
-      net_win: 0,
-    });
   });
 
   it('rejects only the bad event of a batch', async () => {
@@ -328,7 +255,6 @@ describe('worker (e2e)', () => {
     );
     // The bad one is tried 6 times: 5 retries are allowed.
     await waitForProcessed(9);
-    await waitForCounted(3);
     await waitForDeadLetters(1);
     expect(await getStats()).toMatchObject({ accepted: 3, points: 3 * 1350 });
   });
@@ -363,15 +289,12 @@ describe('worker (e2e)', () => {
     });
   });
 
-  it('retries an update of the totals without a limit', async () => {
-    for (let i = 0; i < 25; i++) {
-      counting.mockRejectedValueOnce(new Error('any error'));
-    }
+  it('moves an event to the dead letters when the totals fail with a bug', async () => {
+    counting.mockRejectedValue(new TypeError('a bug'));
     await publish(BET_SETTLED, settled());
-    await waitForProcessed(1);
-    await waitForCounted(26);
-    expect(await getStats()).toMatchObject({ accepted: 1, points: 1350 });
-    await waitForDeadLetters(0);
+    await waitForDeadLetters(1);
+    expect(processing).toHaveBeenCalledTimes(6);
+    expect(await database.query('SELECT * FROM bets')).toEqual([]);
   });
 
   it('retries a transient error beyond the delivery limit', async () => {
@@ -380,7 +303,6 @@ describe('worker (e2e)', () => {
     for (let i = 0; i < 20; i++) save.mockRejectedValueOnce(error);
     await publish(BET_SETTLED, settled());
     await waitForProcessed(21);
-    await waitForCounted(1);
     expect(await getStats()).toMatchObject({ accepted: 1, points: 1350 });
     await waitForDeadLetters(0);
   });
@@ -466,7 +388,6 @@ describe('worker (e2e)', () => {
     ).toEqual({ replayed: 1, unroutable: 0, left: 1 });
 
     await waitForProcessed(3);
-    await waitForCounted(1);
     expect(await getStats()).toMatchObject({ accepted: 1, points: 650 });
     await waitForDeadLetters(1);
     const left = await channel.get(BET_EVENTS_DEAD_LETTER_QUEUE, {
@@ -483,9 +404,8 @@ describe('worker (e2e)', () => {
     for (const event of [...bets, cancelled]) await publish(BET_SETTLED, event);
     await publish(BET_ROLLBACK, rollbackOf(cancelled));
     await waitForEvents(4);
-    const check = await checkTotals(database, rates);
-    expect(Object.values(check.violations)).toEqual([0, 0, 0]);
-    expect(check.notCountedYet).toBe(0);
+    const violations = await checkTotals(database, rates);
+    expect(Object.values(violations)).toEqual([0, 0, 0]);
 
     await database.query(
       'UPDATE player_stats SET points_hundredths = points_hundredths + 1',
@@ -495,7 +415,7 @@ describe('worker (e2e)', () => {
       [bets[0].betId],
     );
     const broken = await checkTotals(database, rates);
-    expect(Object.values(broken.violations)).toEqual([1, 1, 0]);
+    expect(Object.values(broken)).toEqual([1, 1, 0]);
   });
 
   it('exposes metrics', async () => {
@@ -503,7 +423,6 @@ describe('worker (e2e)', () => {
     await publish(BET_SETTLED, settled());
     await publish(BET_SETTLED, '{');
     await waitForProcessed(2);
-    await waitForCounted(1);
     await waitForDeadLetters(1);
     const after = await readMetrics(worker);
     const increase = (series: string) =>
@@ -517,15 +436,13 @@ describe('worker (e2e)', () => {
         'tournament_bet_event_dead_letters_total{error_type="parse_event.invalid_body"}',
       ),
     ).toBe(1);
-    expect(increase('tournament_player_stats_lag_seconds_count')).toBe(1);
     expect(increase('tournament_player_stats_batch_size_sum')).toBe(1);
   });
 
-  it.each([BET_EVENTS_QUEUE, PLAYER_STATS_QUEUE])(
-    'leaves nothing in %s',
-    async (name) => {
-      const queue = await worker.get(AmqpConnection).channel.checkQueue(name);
-      expect(queue.messageCount).toBe(0);
-    },
-  );
+  it('leaves nothing in the queue', async () => {
+    const queue = await worker
+      .get(AmqpConnection)
+      .channel.checkQueue(BET_EVENTS_QUEUE);
+    expect(queue.messageCount).toBe(0);
+  });
 });

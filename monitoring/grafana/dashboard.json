@@ -119,10 +119,10 @@
         "uid": "tournament-prometheus"
       },
       "gridPos": {
+        "h": 4,
+        "w": 8,
         "x": 9,
-        "y": 1,
-        "w": 5,
-        "h": 4
+        "y": 1
       },
       "targets": [
         {
@@ -169,65 +169,6 @@
       }
     },
     {
-      "id": 4,
-      "type": "stat",
-      "title": "Waiting for player stats",
-      "description": "Messages in tournament_player_stats",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 14,
-        "y": 1,
-        "w": 5,
-        "h": 4
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "max(rabbitmq_detailed_queue_messages{job=\"tournament_rabbitmq\", queue=\"tournament_player_stats\"})",
-          "legendFormat": "",
-          "instant": true,
-          "range": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          },
-          "mappings": [],
-          "color": {
-            "mode": "thresholds"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "center",
-        "textMode": "value",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      }
-    },
-    {
       "id": 5,
       "type": "stat",
       "title": "Dead letters",
@@ -237,10 +178,10 @@
         "uid": "tournament-prometheus"
       },
       "gridPos": {
-        "x": 19,
-        "y": 1,
-        "w": 5,
-        "h": 4
+        "h": 4,
+        "w": 7,
+        "x": 17,
+        "y": 1
       },
       "targets": [
         {
@@ -313,10 +254,10 @@
         "uid": "tournament-prometheus"
       },
       "gridPos": {
+        "h": 8,
+        "w": 12,
         "x": 0,
-        "y": 6,
-        "w": 8,
-        "h": 8
+        "y": 6
       },
       "targets": [
         {
@@ -362,21 +303,6 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "tournament_player_stats"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#e76624"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
               "options": "tournament_bet_events_dead_letter"
             },
             "properties": [
@@ -412,10 +338,10 @@
         "uid": "tournament-prometheus"
       },
       "gridPos": {
-        "x": 8,
-        "y": 6,
-        "w": 8,
-        "h": 8
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
       },
       "targets": [
         {
@@ -435,99 +361,6 @@
           },
           "refId": "B",
           "expr": "sum(rate(rabbitmq_detailed_queue_messages_acked_total{job=\"tournament_rabbitmq\", queue=\"tournament_bet_events\"}[$__rate_interval]))",
-          "legendFormat": "acknowledged",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "min": 0,
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "pointSize": 4,
-            "spanNulls": false
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "published"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#e76624"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "acknowledged"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#338ced"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 9,
-      "type": "timeseries",
-      "title": "In and out, player stats",
-      "description": "Messages per second in tournament_player_stats. The queue grows while more is published than acknowledged",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 6,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum(rate(rabbitmq_detailed_queue_messages_published_total{job=\"tournament_rabbitmq\", queue=\"tournament_player_stats\"}[$__rate_interval]))",
-          "legendFormat": "published",
-          "range": true
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "B",
-          "expr": "sum(rate(rabbitmq_detailed_queue_messages_acked_total{job=\"tournament_rabbitmq\", queue=\"tournament_player_stats\"}[$__rate_interval]))",
           "legendFormat": "acknowledged",
           "range": true
         }
@@ -749,391 +582,6 @@
       }
     },
     {
-      "id": 13,
-      "type": "heatmap",
-      "title": "Saving a batch to PostgreSQL",
-      "description": "One attempt to save up to 200 bet events. A row is a duration, the color is the count per interval",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 15,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (le) (increase(tournament_bet_save_batch_duration_seconds_bucket{}[$__rate_interval]))",
-          "legendFormat": "{{le}}",
-          "range": true,
-          "format": "heatmap"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "calculate": false,
-        "yAxis": {
-          "unit": "s",
-          "axisPlacement": "left"
-        },
-        "rowsFrame": {
-          "layout": "auto"
-        },
-        "cellGap": 0,
-        "color": {
-          "mode": "scheme",
-          "scheme": "Blues",
-          "steps": 64,
-          "scale": "exponential",
-          "exponent": 0.5,
-          "reverse": false
-        },
-        "tooltip": {
-          "mode": "single",
-          "yHistogram": true
-        },
-        "legend": {
-          "show": true
-        },
-        "filterValues": {
-          "le": 1e-09
-        }
-      }
-    },
-    {
-      "id": 14,
-      "type": "heatmap",
-      "title": "Publishing to the player stats queue",
-      "description": "Step publish_stats_message, including the confirm from RabbitMQ. A row is a duration, the color is the count per interval",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 23,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (le) (increase(tournament_bet_event_step_duration_seconds_bucket{step=\"publish_stats_message\"}[$__rate_interval]))",
-          "legendFormat": "{{le}}",
-          "range": true,
-          "format": "heatmap"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "calculate": false,
-        "yAxis": {
-          "unit": "s",
-          "axisPlacement": "left"
-        },
-        "rowsFrame": {
-          "layout": "auto"
-        },
-        "cellGap": 0,
-        "color": {
-          "mode": "scheme",
-          "scheme": "Blues",
-          "steps": 64,
-          "scale": "exponential",
-          "exponent": 0.5,
-          "reverse": false
-        },
-        "tooltip": {
-          "mode": "single",
-          "yHistogram": true
-        },
-        "legend": {
-          "show": true
-        },
-        "filterValues": {
-          "le": 1e-09
-        }
-      }
-    },
-    {
-      "id": 15,
-      "type": "timeseries",
-      "title": "Retries by step and reason",
-      "description": "transient: retried without a limit. unexpected: goes to the dead letters after 5 retries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 23,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (step, reason) (increase(tournament_bet_event_retries_total[$__rate_interval])) > 0",
-          "legendFormat": "{{step}}, {{reason}}",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "custom": {
-            "lineWidth": 0,
-            "fillOpacity": 80,
-            "showPoints": "never",
-            "pointSize": 4,
-            "spanNulls": false,
-            "drawStyle": "bars",
-            "barWidthFactor": 0.7,
-            "stacking": {
-              "mode": "normal"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 16,
-      "type": "timeseries",
-      "title": "New dead letters by error_type",
-      "description": "The values are described in DECISIONS.md, 20. Messages moved by the broker itself are not shown here",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 23,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (error_type) (increase(tournament_bet_event_dead_letters_total[$__rate_interval])) > 0",
-          "legendFormat": "{{error_type}}",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "decimals": 0,
-          "min": 0,
-          "custom": {
-            "lineWidth": 0,
-            "fillOpacity": 80,
-            "showPoints": "never",
-            "pointSize": 4,
-            "spanNulls": false,
-            "drawStyle": "bars",
-            "barWidthFactor": 0.7,
-            "stacking": {
-              "mode": "normal"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 17,
-      "type": "row",
-      "title": "Player stats",
-      "collapsed": false,
-      "gridPos": {
-        "x": 0,
-        "y": 31,
-        "w": 24,
-        "h": 1
-      },
-      "panels": []
-    },
-    {
-      "id": 18,
-      "type": "heatmap",
-      "title": "Player stats lag behind bets",
-      "description": "Time from saving an event to counting it in player_stats, that is how far the leaderboard is behind (DECISIONS.md, 21). A row is a duration, the color is the count per interval",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 32,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (le) (increase(tournament_player_stats_lag_seconds_bucket{}[$__rate_interval]))",
-          "legendFormat": "{{le}}",
-          "range": true,
-          "format": "heatmap"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "calculate": false,
-        "yAxis": {
-          "unit": "s",
-          "axisPlacement": "left"
-        },
-        "rowsFrame": {
-          "layout": "auto"
-        },
-        "cellGap": 0,
-        "color": {
-          "mode": "scheme",
-          "scheme": "Blues",
-          "steps": 64,
-          "scale": "exponential",
-          "exponent": 0.5,
-          "reverse": false
-        },
-        "tooltip": {
-          "mode": "single",
-          "yHistogram": true
-        },
-        "legend": {
-          "show": true
-        },
-        "filterValues": {
-          "le": 1e-09
-        }
-      }
-    },
-    {
-      "id": 19,
-      "type": "heatmap",
-      "title": "Batch update time",
-      "description": "One successful transaction, including the wait for the table lock. A row is a duration, the color is the count per interval",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "tournament-prometheus"
-      },
-      "gridPos": {
-        "x": 8,
-        "y": 32,
-        "w": 8,
-        "h": 8
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "tournament-prometheus"
-          },
-          "refId": "A",
-          "expr": "sum by (le) (increase(tournament_player_stats_batch_duration_seconds_bucket{result=\"ok\"}[$__rate_interval]))",
-          "legendFormat": "{{le}}",
-          "range": true,
-          "format": "heatmap"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "options": {
-        "calculate": false,
-        "yAxis": {
-          "unit": "s",
-          "axisPlacement": "left"
-        },
-        "rowsFrame": {
-          "layout": "auto"
-        },
-        "cellGap": 0,
-        "color": {
-          "mode": "scheme",
-          "scheme": "Blues",
-          "steps": 64,
-          "scale": "exponential",
-          "exponent": 0.5,
-          "reverse": false
-        },
-        "tooltip": {
-          "mode": "single",
-          "yHistogram": true
-        },
-        "legend": {
-          "show": true
-        },
-        "filterValues": {
-          "le": 1e-09
-        }
-      }
-    },
-    {
       "id": 20,
       "type": "timeseries",
       "title": "Average batch size",
@@ -1143,10 +591,10 @@
         "uid": "tournament-prometheus"
       },
       "gridPos": {
-        "x": 16,
-        "y": 32,
+        "h": 8,
         "w": 8,
-        "h": 8
+        "x": 16,
+        "y": 15
       },
       "targets": [
         {
@@ -1227,13 +675,257 @@
       }
     },
     {
+      "id": 13,
+      "type": "heatmap",
+      "title": "Saving a batch to PostgreSQL",
+      "description": "One attempt to save up to 200 bet events and add them to player_stats, including the wait for batches with the same players. A row is a duration, the color is the count per interval",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "tournament-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "tournament-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (le) (increase(tournament_bet_save_batch_duration_seconds_bucket{}[$__rate_interval]))",
+          "legendFormat": "{{le}}",
+          "range": true,
+          "format": "heatmap"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "calculate": false,
+        "yAxis": {
+          "unit": "s",
+          "axisPlacement": "left"
+        },
+        "rowsFrame": {
+          "layout": "auto"
+        },
+        "cellGap": 0,
+        "color": {
+          "mode": "scheme",
+          "scheme": "Blues",
+          "steps": 64,
+          "scale": "exponential",
+          "exponent": 0.5,
+          "reverse": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "yHistogram": true
+        },
+        "legend": {
+          "show": true
+        },
+        "filterValues": {
+          "le": 1e-09
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "heatmap",
+      "title": "Adding a batch to player_stats",
+      "description": "Part of saving a batch, without the wait for the rows of the players. A row is a duration, the color is the count per interval",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "tournament-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 6,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "tournament-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (le) (increase(tournament_player_stats_batch_duration_seconds_bucket{result=\"ok\"}[$__rate_interval]))",
+          "legendFormat": "{{le}}",
+          "range": true,
+          "format": "heatmap"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "calculate": false,
+        "yAxis": {
+          "unit": "s",
+          "axisPlacement": "left"
+        },
+        "rowsFrame": {
+          "layout": "auto"
+        },
+        "cellGap": 0,
+        "color": {
+          "mode": "scheme",
+          "scheme": "Blues",
+          "steps": 64,
+          "scale": "exponential",
+          "exponent": 0.5,
+          "reverse": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "yHistogram": true
+        },
+        "legend": {
+          "show": true
+        },
+        "filterValues": {
+          "le": 1e-09
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Retries by step and reason",
+      "description": "transient: retried without a limit. unexpected: goes to the dead letters after 5 retries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "tournament-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 12,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "tournament-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (step, reason) (increase(tournament_bet_event_retries_total[$__rate_interval])) > 0",
+          "legendFormat": "{{step}}, {{reason}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "pointSize": 4,
+            "spanNulls": false,
+            "drawStyle": "bars",
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "New dead letters by error_type",
+      "description": "The values are described in DECISIONS.md, 20. Messages moved by the broker itself are not shown here",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "tournament-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "tournament-prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (error_type) (increase(tournament_bet_event_dead_letters_total[$__rate_interval])) > 0",
+          "legendFormat": "{{error_type}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "pointSize": 4,
+            "spanNulls": false,
+            "drawStyle": "bars",
+            "barWidthFactor": 0.7,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "id": 21,
       "type": "row",
       "title": "API",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 31,
         "w": 24,
         "h": 1
       },
@@ -1250,7 +942,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -1333,7 +1025,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 41,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -1393,7 +1085,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 49,
+        "y": 40,
         "w": 24,
         "h": 1
       },
@@ -1410,7 +1102,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 41,
         "w": 8,
         "h": 8
       },
@@ -1533,7 +1225,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 50,
+        "y": 41,
         "w": 8,
         "h": 8
       },
@@ -1656,7 +1348,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 50,
+        "y": 41,
         "w": 8,
         "h": 8
       },

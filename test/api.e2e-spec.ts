@@ -28,7 +28,7 @@ describe('GET /leaderboard (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await database.query('TRUNCATE players, player_stats, bets, bets_counted');
+    await database.query('TRUNCATE players, player_stats, bets');
   });
 
   async function givePoints(points: Record<string, number>): Promise<void> {

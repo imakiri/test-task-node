@@ -8,6 +8,11 @@ import type {
 import { PermanentBetEventError } from '../messaging/bet-event-errors.js';
 import { isTransientError } from '../messaging/transient-error.js';
 import { Player } from '../players/player.entity.js';
+import { PlayerStatsMetrics } from '../players/player-stats.metrics.js';
+import {
+  PlayerStatsUpdater,
+  type SavedEvent,
+} from '../players/player-stats.updater.js';
 import { BetEventsMetrics } from './bet-events.metrics.js';
 import { BetEvent } from './bet-event.entity.js';
 
@@ -26,9 +31,9 @@ type ConflictErrorType =
   'save_settled.data_conflict' | 'save_rollback.data_conflict';
 
 /**
- * Saves events, those that come at the same time in one batch. Every statement commits by itself,
- * there is no transaction here. An event that is already saved changes nothing, so a message may
- * be delivered any number of times. See DECISIONS.md, 23.
+ * Saves events, those that come at the same time in one batch, and adds them to the totals of their
+ * players in the same transaction: a saved event is a counted one. An event that is already saved
+ * changes nothing, so a message may be delivered any number of times. See DECISIONS.md, 2 and 23.
  */
 @Injectable()
 export class BetEventStore {
@@ -39,6 +44,8 @@ export class BetEventStore {
   constructor(
     private readonly dataSource: DataSource,
     private readonly metrics: BetEventsMetrics,
+    private readonly statsUpdater: PlayerStatsUpdater,
+    private readonly statsMetrics: PlayerStatsMetrics,
   ) {}
 
   async saveSettled(event: BetSettledEvent, usd: SettledInUsd): Promise<void> {
@@ -132,7 +139,7 @@ export class BetEventStore {
     });
   }
 
-  /** Returns how many events were not saved yet. */
+  /** Saves the events with the totals of their players. Returns how many were not saved yet. */
   private async insert(events: NewBetEvent[]): Promise<number> {
     // Batches that run at the same time lock rows in the same order, so there is no deadlock.
     const playerIds = [
@@ -150,18 +157,27 @@ export class BetEventStore {
       .values(playerIds.map((playerId) => ({ playerId })))
       .orIgnore()
       .execute();
-    const result = await this.dataSource
-      .createQueryBuilder()
-      .insert()
-      .into(BetEvent)
-      .values(sortedEvents)
-      .orIgnore()
-      .returning('bet_id')
-      // By default TypeORM writes the returned rows into the events one after another. The rows that
-      // were skipped are not returned, so events would get the bet_id of other events.
-      .updateEntity(false)
-      .execute();
-    return (result.raw as unknown[]).length;
+    return this.dataSource.transaction(async (manager) => {
+      await this.statsUpdater.lockPlayers(manager, playerIds);
+      const result = await manager
+        .createQueryBuilder()
+        .insert()
+        .into(BetEvent)
+        .values(sortedEvents)
+        .orIgnore()
+        .returning('bet_id, bet_action')
+        // By default TypeORM writes the returned rows into the events one after another. The rows that
+        // were skipped are not returned, so events would get the bet_id of other events.
+        .updateEntity(false)
+        .execute();
+      const saved = result.raw as SavedEvent[];
+      if (saved.length > 0) {
+        await this.statsMetrics.measureBatch(saved.length, () =>
+          this.statsUpdater.addToTotals(manager, saved),
+        );
+      }
+      return saved.length;
+    });
   }
 }
 

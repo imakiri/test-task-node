@@ -3,6 +3,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { type ChannelModel, connect, type ConfirmChannel } from 'amqplib';
 import { DataSource } from 'typeorm';
 import type { MockInstance } from 'vitest';
+import { BetEventStore } from '../src/bets/bet-event-store.js';
 import { BetEventsProcessor } from '../src/bets/bet-events.processor.js';
 import { loadCurrencyRates } from '../src/config/currency-rates.js';
 import {
@@ -62,7 +63,7 @@ describe('two workers (e2e)', () => {
       process.mockClear();
       addToTotals.mockClear();
     }
-    await database.query('TRUNCATE players, player_stats, bets, bets_counted');
+    await database.query('TRUNCATE players, player_stats, bets');
     await channel.purgeQueue(BET_EVENTS_DEAD_LETTER_QUEUE);
   });
 
@@ -103,7 +104,7 @@ describe('two workers (e2e)', () => {
               (_, i) =>
                 addToTotals.mock.settledResults[i]?.type === 'fulfilled',
             )
-            .reduce((sum, [events]) => sum + events.length, 0),
+            .reduce((sum, [, events]) => sum + events.length, 0),
         );
         expect(processedBy[0] + processedBy[1]).toBe(processed);
         expect(added[0] + added[1]).toBe(counted);
@@ -129,12 +130,11 @@ describe('two workers (e2e)', () => {
   }
 
   async function expectNoViolations(): Promise<void> {
-    const check = await checkTotals(
+    const violations = await checkTotals(
       database,
       loadCurrencyRates('config/currency-rates.json'),
     );
-    expect(Object.values(check.violations)).toEqual([0, 0, 0]);
-    expect(check.notCountedYet).toBe(0);
+    expect(Object.values(violations)).toEqual([0, 0, 0]);
   }
 
   function settled(playerId: string, winAmount: number) {
@@ -176,7 +176,7 @@ describe('two workers (e2e)', () => {
     await publish(messages.map((_, i) => messages[i ^ 2] ?? messages[i]));
     const { saved, added } = await waitForWorkers(
       messages.length,
-      messages.length,
+      messages.length / 2,
     );
 
     expect(Math.min(...saved, ...added)).toBeGreaterThan(0);
@@ -220,27 +220,20 @@ describe('two workers (e2e)', () => {
 
   it('subtract a cancelled bet when its events are in two batches at once', async () => {
     const rounds = 20;
-    await database.query(`INSERT INTO players (player_id) VALUES ('player-0')`);
     for (let round = 0; round < rounds; round++) {
-      const betIds = Array.from({ length: 100 }, () => randomUUID());
-      await database.query(
-        `INSERT INTO bets (bet_id, bet_action, player_id, currency, stake, win_amount,
-                           usd_rate_e8, points_hundredths, net_win_usd_cents, settled_at)
-         SELECT bet_id, 'settled', 'player-0', 840, 500, 1250, 100000000, 1250, 750, now()
-         FROM unnest($1::text[]) AS bet_id
-         UNION ALL
-         SELECT bet_id, 'rollback', 'player-0', NULL, NULL, NULL, NULL, NULL, NULL, NULL
-         FROM unnest($1::text[]) AS bet_id`,
-        [betIds],
+      const bets = Array.from({ length: 100 }, () =>
+        settled('player-0', 1_250),
       );
+      const [first, second] = workers.map(({ app }) => app.get(BetEventStore));
       await Promise.all(
-        (['settled', 'rollback'] as const).map((betAction, i) =>
-          workers[i].app
-            .get(PlayerStatsUpdater)
-            .addToTotals(
-              betIds.map((betId) => ({ bet_id: betId, bet_action: betAction })),
-            ),
-        ),
+        bets.flatMap((bet) => [
+          first.saveSettled(bet, {
+            usdRateE8: 100_000_000n,
+            pointsHundredths: 1_250n,
+            netWinUsdCents: 750n,
+          }),
+          second.saveRollback({ betId: bet.betId, playerId: bet.playerId }),
+        ]),
       );
     }
     expect(

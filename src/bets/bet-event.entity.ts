@@ -19,7 +19,7 @@ export type BetAction = (typeof BET_ACTIONS)[number];
  */
 @Entity('bets', {
   comment:
-    'Append-only, one row per bet event. Locks: none taken explicitly. The primary key lets only one copy of an event in; batches insert with ON CONFLICT DO NOTHING in the order of the key, so they do not deadlock.',
+    'Append-only, one row per bet event. Saved in one transaction with the change of player_stats, so every row is counted there. Locks: the transaction first locks the players, see players. The primary key lets only one copy of an event in.',
 })
 @Check('bets_bet_action_check', `bet_action IN ('settled', 'rollback')`)
 @Check(

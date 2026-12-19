@@ -1,5 +1,4 @@
 import type { DataSourceOptions } from 'typeorm';
-import { CountedBetEvent } from '../bets/counted-bet-event.entity.js';
 import { BetEvent } from '../bets/bet-event.entity.js';
 import { PlayerStats } from '../players/player-stats.entity.js';
 import { Player } from '../players/player.entity.js';
@@ -12,6 +11,7 @@ import { CreatePlayerStats1797656400000 } from './migrations/1797656400000-creat
 import { CountBetsSeparately1797660000000 } from './migrations/1797660000000-count-bets-separately.js';
 import { CreateBetsCounted1797663600000 } from './migrations/1797663600000-create-bets-counted.js';
 import { DescribeLocks1797667200000 } from './migrations/1797667200000-describe-locks.js';
+import { DropBetsCounted1797670800000 } from './migrations/1797670800000-drop-bets-counted.js';
 
 /** Shared by the API, the worker and the TypeORM CLI. New entities and migrations are listed here. */
 export function databaseOptions(url: string): DataSourceOptions {
@@ -20,7 +20,7 @@ export function databaseOptions(url: string): DataSourceOptions {
     url,
     // Without it a connection to an unreachable server waits forever.
     connectTimeoutMS: 5_000,
-    entities: [Player, PlayerStats, BetEvent, CountedBetEvent],
+    entities: [Player, PlayerStats, BetEvent],
     migrations: [
       CreatePlayersAndBets1797638400000,
       StorePointsInHundredths1797642000000,
@@ -31,6 +31,7 @@ export function databaseOptions(url: string): DataSourceOptions {
       CountBetsSeparately1797660000000,
       CreateBetsCounted1797663600000,
       DescribeLocks1797667200000,
+      DropBetsCounted1797670800000,
     ],
     synchronize: false,
   };

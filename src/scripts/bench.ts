@@ -12,7 +12,6 @@ import {
   BET_EVENTS_EXCHANGE,
   BET_ROLLBACK,
   BET_SETTLED,
-  PLAYER_STATS_QUEUE,
   BET_EVENTS_DEAD_LETTER_QUEUE,
   BET_EVENTS_QUEUE,
 } from '../messaging/topology.js';
@@ -25,8 +24,8 @@ const TICK_MS = 20;
 const DUPLICATE_SHARE = 0.01;
 /** USD, EUR and KGS by ISO 4217, picked at random for every bet. */
 const CURRENCIES = [840, 978, 417];
-/** With both queues empty for so long nothing more will be counted. */
-const EMPTY_QUEUES_MS = 70_000;
+/** With the queue empty for so long nothing more will be counted. */
+const EMPTY_QUEUE_MS = 70_000;
 
 const { values: options } = parseArgs({
   options: {
@@ -113,7 +112,7 @@ console.table({
 await connection.close();
 
 // The whole database and not only this run: the sums above may match by chance.
-const { violations } = await checkTotals(database, currencyRates);
+const violations = await checkTotals(database, currencyRates);
 console.table(violations);
 await database.destroy();
 const hasViolations = Object.values(violations).some((count) => count > 0);
@@ -177,9 +176,7 @@ async function requestLeaderboard(): Promise<void> {
 async function waitForTotals(): Promise<boolean> {
   let emptySince: number | undefined;
   for (;;) {
-    const left =
-      (await countMessages(BET_EVENTS_QUEUE)) +
-      (await countMessages(PLAYER_STATS_QUEUE));
+    const left = await countMessages(BET_EVENTS_QUEUE);
     const [totals] = await database.query<(typeof expected)[]>(
       `SELECT coalesce(sum(accepted_bets_count), 0)::float8 AS accepted,
               coalesce(sum(cancelled_bets_count), 0)::float8 AS cancelled,
@@ -196,7 +193,7 @@ async function waitForTotals(): Promise<boolean> {
     }
     // A queue does not count the messages that the worker has taken but not acknowledged.
     emptySince = left === 0 ? (emptySince ?? performance.now()) : undefined;
-    if (emptySince && performance.now() - emptySince > EMPTY_QUEUES_MS) {
+    if (emptySince && performance.now() - emptySince > EMPTY_QUEUE_MS) {
       console.error('Expected', expected, 'got', totals);
       return false;
     }

@@ -15,23 +15,19 @@ import {
   PermanentBetEventError,
 } from '../messaging/bet-event-errors.js';
 import { BET_ROLLBACK, BET_SETTLED } from '../messaging/topology.js';
-import { PlayerStatsPublisher } from '../players/player-stats.publisher.js';
 import { BetEventsMetrics } from './bet-events.metrics.js';
-import type { BetAction } from './bet-event.entity.js';
 import { BetEventStore, type SettledInUsd } from './bet-event-store.js';
 import { toUsdCents } from './usd-cents.js';
 
 /**
- * Takes a message apart, saves the event and asks to add it to the totals of the player. Runs
- * again from the start on a retry, so the request may be repeated, also for an event that was
- * saved before. Every failure says at which step it happened.
+ * Takes a message apart and saves the event, which also adds it to the totals of the player. Runs
+ * again from the start on a retry. Every failure says at which step it happened.
  */
 @Injectable()
 export class BetEventsProcessor {
   constructor(
     @Inject(CURRENCY_RATES) private readonly rates: CurrencyRates,
     private readonly store: BetEventStore,
-    private readonly statsPublisher: PlayerStatsPublisher,
     private readonly metrics: BetEventsMetrics,
   ) {}
 
@@ -54,7 +50,6 @@ export class BetEventsProcessor {
     await this.runStep('save_settled', () =>
       this.store.saveSettled(event, usd),
     );
-    await this.publishStatsMessage(event.betId, 'settled');
   }
 
   private async processRollback(body: Buffer): Promise<void> {
@@ -62,16 +57,6 @@ export class BetEventsProcessor {
       parseBody(betRollbackEventSchema, body),
     );
     await this.runStep('save_rollback', () => this.store.saveRollback(event));
-    await this.publishStatsMessage(event.betId, 'rollback');
-  }
-
-  private publishStatsMessage(
-    betId: string,
-    betAction: BetAction,
-  ): Promise<void> {
-    return this.runStep('publish_stats_message', () =>
-      this.statsPublisher.publish({ bet_id: betId, bet_action: betAction }),
-    );
   }
 
   /** Measures a step and names it in the error when it fails. */

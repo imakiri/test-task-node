@@ -7,7 +7,7 @@ import { RetryPause } from './retry-pause.js';
 import { topology } from './topology.js';
 
 /**
- * Messages of one queue the worker holds at once, also while they wait for a retry. Room for three
+ * Messages the worker holds at once, also while they wait for a retry. Room for three
  * batches: the next ones are gathered while the first is being saved. See DECISIONS.md, 29.
  */
 const PREFETCH_COUNT = 3 * BATCH_MAX_SIZE;

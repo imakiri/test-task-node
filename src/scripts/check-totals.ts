@@ -13,12 +13,11 @@ const { DATABASE_URL, CURRENCY_RATES_FILE } = workerEnvSchema
 const database = new DataSource({ type: 'postgres', url: DATABASE_URL });
 await database.initialize();
 try {
-  const { violations, notCountedYet } = await checkTotals(
+  const violations = await checkTotals(
     database,
     loadCurrencyRates(CURRENCY_RATES_FILE),
   );
   console.table(violations);
-  console.log(`Events saved but not counted yet: ${notCountedYet}`);
   if (Object.values(violations).some((count) => count > 0)) {
     process.exitCode = 1;
   }

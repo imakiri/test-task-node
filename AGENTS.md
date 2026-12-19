@@ -1,18 +1,18 @@
 # Правила для агентов
 
-Сервис «Турнир на ставках»: NestJS 12, TypeORM, PostgreSQL, RabbitMQ. Исходное задание дословно лежит в `TASK.md`, запуск и команды описаны в `README.md`, вопросы к заказчику и технические решения в `DECISIONS.md`.
+Сервис «Турнир на ставках»: NestJS 12, TypeORM, PostgreSQL, RabbitMQ. Исходное задание дословно лежит в `TASK.md`, запуск и команды описаны в `README.md`, вопросы к заказчику и технические решения в `DECISIONS.md`, недействующие решения в `docs/deprecated/decisions.md`, замеры в `docs/measurements.md`.
 
 ## Где что лежит
 - `src/main-api.ts` и `src/api.module.ts`: процесс API. `src/main-worker.ts` и `src/worker.module.ts`: процесс воркера.
-- `src/bets/bet-event.entity.ts` (`bets`), `src/bets/counted-bet-event.entity.ts` (`bets_counted`), `src/players/player.entity.ts`, `src/players/player-stats.entity.ts`: таблицы. `src/database/migrations/`: миграции, SQL пишется руками.
-- `src/bets/bet-events.consumer.ts`: подписка, повторы, недоставленные. `src/bets/bet-events.processor.ts`: шаги обработки. `src/bets/bet-event-store.ts`: запись в `bets`. `src/players/player-stats.{publisher,consumer,updater}.ts`: очередь итогов игрока и их обновление.
+- `src/bets/bet-event.entity.ts` (`bets`), `src/players/player.entity.ts`, `src/players/player-stats.entity.ts`: таблицы. `src/database/migrations/`: миграции, SQL пишется руками.
+- `src/bets/bet-events.consumer.ts`: подписка, повторы, недоставленные. `src/bets/bet-events.processor.ts`: шаги обработки. `src/bets/bet-event-store.ts`: транзакция, которая сохраняет пачку в `bets` и обновляет итоги. `src/players/player-stats.updater.ts`: блокировка игроков и обновление их итогов.
 - `src/messaging/topology.ts`: exchange, очереди, ключи маршрутизации. `src/messaging/bet-events.ts`: JSON событий. `src/messaging/bet-event-errors.ts`: метки `error_type`. `src/messaging/batch-collector.ts`: сборка пачек. `src/messaging/retry-pause.ts`: пауза перед повтором.
 - `src/config/`: переменные окружения и курсы валют. `src/scripts/`: продюсер для проверки, перепрогон недоставленных, `bench.ts` (нагрузочный прогон), `check-totals.ts` (запуск проверки итогов).
 - `src/leaderboard/`: эндпоинт лидерборда. `src/openapi.ts`: спецификация и страница `/docs`, описание полей в `*.dto.ts`. После изменения API обновить `docs/openapi.json`: `npm run test:e2e -- -u`.
 - `src/metrics/`: реестр метрик и порт `/metrics`; сами метрики рядом с кодом: `*.metrics.ts`. `monitoring/`: конфиг Prometheus и дашборд. Grafana своя в контейнере (профиль `monitoring-with-grafana`) или уже установленная (`monitoring/add-dashboard-to-grafana.sh`).
 - `src/players/check-totals.ts`: инварианты `bets` и `player_stats`, при изменении подсчёта очков или итогов исправить и их.
 - `test/`: интеграционные тесты, `test/global-setup.ts` создаёт для них отдельную базу и virtual host `tournament_test`.
-- `docs/architecture.md`: схемы интеграций, мониторинга, приёма события, обновления итогов и запроса лидерборда (Mermaid). `docs/architecture.html`: снимок этого файла с готовыми картинками, сам не обновляется.
+- `docs/architecture.md`: схемы интеграций, мониторинга, приёма события и запроса лидерборда (Mermaid). `docs/architecture.html`: снимок этого файла с готовыми картинками, сам не обновляется.
 
 ## Правила
 - API не подключать к RabbitMQ, в воркер не добавлять HTTP, кроме `/metrics`. Общее у процессов: `src/database/`, `src/metrics/`, entity, `src/config/env.ts`.
@@ -23,15 +23,15 @@
 - Вычислений с деньгами, курсами и очками во `float` не делать. `bigint` драйвер `pg` отдаёт строкой, для вычислений брать `BigInt`, а не `number`. Исключение: `points` в ответе API это число JSON, точное до 2^53.
 - Строка `bets` это событие, а не ставка. Очки даёт только строка `settled`, у которой нет строки `rollback` с тем же `bet_id`.
 - `bets` только дописывать: ни `UPDATE`, ни `DELETE`.
-- Обе очереди обрабатываются пачками через `BatchCollector` (`src/messaging/batch-collector.ts`, решение 23), но ack, повтор и недоставленные у каждого сообщения свои: ошибка одного не должна задевать соседей.
-- Итоги игрока меняет только `PlayerStatsUpdater`: пачками сообщений из очереди `tournament_player_stats`, в одной транзакции с `bets_counted`, под advisory lock `PLAYER_STATS_LOCK_KEY` (решения 2 и 27). Блокировки описаны в комментариях к таблицам (`comment` в entity и `COMMENT ON TABLE` в миграции): при изменении исправить оба места. База эту блокировку не навязывает: менять `player_stats` в обход `PlayerStatsUpdater` не допускается. Лидерборд читает `player_stats`.
-- Воркеров может быть несколько (решение 26), но больше двух не ускоряют итоги (решение 29). При изменении записи в `bets` или итогов проверить гонки: `test/two-workers.e2e-spec.ts`.
+- События сохраняются пачками через `BatchCollector` (`src/messaging/batch-collector.ts`, решение 23), но ack, повтор и недоставленные у каждого сообщения свои: ошибка одного не должна задевать соседей.
+- Ставка и итоги сохраняются в одной транзакции (решение 2), событие есть в `bets` только вместе с учётом в `player_stats`. Итоги меняет только `PlayerStatsUpdater`: сначала `lockPlayers` (строки `players` по порядку `player_id`), потом вставка в `bets`, потом `addToTotals`. Блокировки описаны в комментариях к таблицам (`comment` в entity и `COMMENT ON TABLE` в миграции): при изменении исправить оба места. База эту блокировку не навязывает: менять `player_stats` в обход `PlayerStatsUpdater` не допускается. Лидерборд читает `player_stats`.
+- Воркеров может быть несколько (решение 26), но скорость они почти не поднимают (решение 29). При изменении записи в `bets` или итогов проверить гонки: `test/two-workers.e2e-spec.ts`.
 - В `INSERT` через TypeORM с `orIgnore()` и `returning()` указывать `updateEntity(false)`: иначе объекты получат чужие ключи.
 - На порядок событий не полагаться: `bet.rollback` может прийти раньше `bet.settled`. Любое событие может прийти повторно.
-- Подтверждать сообщение (ack) только после того, как его результат сохранён и следующее сообщение подтверждено брокером. Временные ошибки повторять без ограничения через `nack` с возвратом и случайной растущей паузой, остальные по таблице в решении 6. В недоставленные публиковать из воркера с заголовком `error_type` (решение 20), новую метку добавить в таблицу там же.
+- Подтверждать сообщение (ack) только после фиксации транзакции, а при переносе в недоставленные после подтверждения брокера. Временные ошибки повторять без ограничения через `nack` с возвратом и случайной растущей паузой, остальные по таблице в решении 6. В недоставленные публиковать из воркера с заголовком `error_type` (решение 20), новую метку добавить в таблицу там же.
 - `synchronize` не включать. Новую entity и новую миграцию добавить в `src/database/database-options.ts`.
 - Проект на ESM: относительные импорты заканчиваются на `.js`. Тесты на Vitest (`vi.fn()`, а не `jest.fn()`).
-- Неясное место задания записать в `DECISIONS.md`: домен и контракт API в «Вопросы к заказчику» с предварительным вариантом, остальное решить и записать в «Технические решения».
+- Неясное место задания записать в `DECISIONS.md`: домен и контракт API в «Вопросы к заказчику» с предварительным вариантом, остальное решить и записать в «Технические решения». Писать для читателя без контекста: сначала что решили, затем цена и коротко, почему не иначе. Подробные замеры выносить в `docs/measurements.md`, отменённое решение переносить в `docs/deprecated/decisions.md`.
 - При изменении топологии, обработки событий или лидерборда, а также при изменении решения или вопроса в `DECISIONS.md` обновить схемы в `docs/architecture.md`.
 
 ## Проверка перед сдачей

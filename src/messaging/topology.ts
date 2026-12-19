@@ -8,9 +8,6 @@ export const BET_EVENTS_DEAD_LETTER_EXCHANGE = 'bet_events_dead_letter';
 export const BET_EVENTS_QUEUE = 'tournament_bet_events';
 export const BET_EVENTS_DEAD_LETTER_QUEUE = 'tournament_bet_events_dead_letter';
 
-/** Saved events that have to be added to player_stats. Only the worker publishes here. */
-export const PLAYER_STATS_QUEUE = 'tournament_player_stats';
-
 export const BET_SETTLED = 'bet.settled';
 export const BET_ROLLBACK = 'bet.rollback';
 
@@ -26,15 +23,6 @@ export const BET_EVENTS_QUEUE_OPTIONS = {
     'x-queue-type': 'quorum',
     'x-delivery-limit': DELIVERY_LIMIT,
     'x-dead-letter-exchange': BET_EVENTS_DEAD_LETTER_EXCHANGE,
-  },
-};
-
-export const PLAYER_STATS_QUEUE_OPTIONS = {
-  durable: true,
-  arguments: {
-    'x-queue-type': 'quorum',
-    // No limit: by default the broker drops a message after 20 lost connections.
-    'x-delivery-limit': -1,
   },
 };
 
@@ -54,7 +42,6 @@ export const topology = {
     },
   ],
   queues: [
-    { name: PLAYER_STATS_QUEUE, options: PLAYER_STATS_QUEUE_OPTIONS },
     {
       name: BET_EVENTS_DEAD_LETTER_QUEUE,
       exchange: BET_EVENTS_DEAD_LETTER_EXCHANGE,

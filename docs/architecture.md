@@ -5,7 +5,7 @@
 ## Интеграции
 
 Сервис состоит из двух процессов из одного образа, общая у них только база (решение 16):
-1. Воркер (`src/main-worker.ts`) сохраняет события из очереди в базу, а затем через вторую очередь обновляет итоги игроков. Воркеров может быть несколько (решение 26).
+1. Воркер (`src/main-worker.ts`) сохраняет события из очереди в базу и в той же транзакции обновляет итоги игроков. Воркеров может быть несколько (решение 26).
 2. API (`src/main-api.ts`) обрабатывает HTTP-запросы и только читает базу, с RabbitMQ не связан. Его спецификация лежит в `docs/openapi.json`, страница для чтения и отправки запросов открывается на `/docs`.
 
 ```mermaid
@@ -20,41 +20,35 @@ flowchart TB
     dlx{{"bet_events_dead_letter<br/>fanout exchange"}}
     dlq[["tournament_bet_events_dead_letter<br/>quorum"]]
     replay{{"tournament_bet_events_replay<br/>direct exchange"}}
-    stats_queue[["tournament_player_stats<br/>quorum"]]
   end
 
   subgraph worker_process["Процесс worker"]
     worker["Поток 1: обработчик событий"]
-    stats_worker["Поток 2: обновление итогов"]
   end
 
   subgraph api_process["Процесс api"]
-    controller["Поток 3: контроллер<br/>GET /leaderboard"]
+    controller["Поток 2: контроллер<br/>GET /leaderboard"]
   end
 
   rates["config/currency-rates.json<br/>курсы к USD, читаются при старте<br/>формат: вопрос 4"]
   migrate["migrate<br/>миграции до старта worker и api"]
 
   subgraph postgres["PostgreSQL"]
-    db[("players, player_stats,<br/>bets, bets_counted")]
+    db[("players, bets,<br/>player_stats")]
   end
 
   source -->|"bet.settled, bet.rollback"| exchange
   produce -->|"bet.settled, bet.rollback"| exchange
   exchange --> queue
   queue -->|"доставка"| worker
-  worker -.->|"ack после сохранения"| queue
+  worker -.->|"ack после COMMIT"| queue
   queue -->|"превышен лимит обрывов соединения"| dlx
   worker -->|"ошибка с заголовком error_type"| dlx
   dlq -.->|"npm run replay<br/>по error_type"| replay
   replay -.-> queue
   dlx --> dlq
   rates --> worker
-  worker -->|"запись в bets"| db
-  worker -->|"ключ сохранённого события"| stats_queue
-  stats_queue -->|"доставка"| stats_worker
-  stats_worker -.->|"ack после COMMIT"| stats_queue
-  stats_worker -->|"player_stats, bets_counted"| db
+  worker -->|"bets и player_stats<br/>одной транзакцией"| db
   client -->|"HTTP, X-Player-Id"| controller
   controller -->|"чтение"| db
   migrate -->|"схема"| db
@@ -101,14 +95,20 @@ flowchart TD
   type -->|"bet.rollback<br/>betId и playerId: вопрос 9"| saved
 
   saved{"Ставка уже есть<br/>в bets?"}
-  saved -->|"нет такого события"| insert["Вставить в bets одним INSERT<br/>с событиями пачки: решение 23"] --> publish
-  saved -->|"да, данные те же"| publish
+  saved -->|"да, данные те же"| ack(["ack"])
   saved -->|"да, данные или игрок другие<br/>вопросы 9 и 15"| dead_letter
-  publish["Опубликовать bet_id и bet_action<br/>в tournament_player_stats: решение 2"] --> ack(["после подтверждения ack"])
+  saved -->|"нет такого события"| lock
+  subgraph transaction["Одна транзакция на пачку: решения 2 и 23"]
+    lock["Заблокировать строки игроков<br/>в players по порядку player_id"] --> insert["Вставить новые события<br/>пачки в bets"]
+    insert --> sum["Сложить их по игрокам:<br/>settled: принятые + 1, очки, чистый выигрыш<br/>rollback: отменённые + 1"]
+    sum --> subtract["Вычесть очки и чистый выигрыш ставок,<br/>у которых теперь есть оба события"]
+    subtract --> update["UPDATE player_stats<br/>одна строка на игрока"]
+  end
+  update -->|"COMMIT"| ack
 
   dead_letter["Опубликовать в bet_events_dead_letter<br/>с заголовком error_type,<br/>после подтверждения ack: решение 20"] --> dead
 
-  insert -.->|"база не приняла одну запись"| split["Делить пачку пополам,<br/>пока эта запись не останется одна<br/>остальные сохранить: решение 23"] -.-> error
+  transaction -.->|"база не приняла одну запись"| split["Делить пачку пополам,<br/>пока эта запись не останется одна<br/>остальные сохранить: решение 23"] -.-> error
 
   error(["Другая ошибка на любом шаге"]) --> kind{"Ошибка временная?<br/>база недоступна, deadlock"}
   kind -->|"да"| nack["Случайная растущая пауза<br/>nack с возвратом в очередь<br/>без ограничения попыток: решение 6"] --> retry(["Повторная доставка"])
@@ -121,31 +121,15 @@ flowchart TD
   class valid,points open
 ```
 
-Проверка на повтор, вставка и ошибки базы относятся к пачке, остальное к каждому событию отдельно, включая ack и недоставленные. Повтор события тоже публикует сообщение: воркер мог упасть между вставкой и публикацией. Лишнее сообщение отсекает `bets_counted` (решение 2).
-
-## Поток 2: обновление итогов игрока
-
-```mermaid
-flowchart TD
-  start(["Пачка из tournament_player_stats:<br/>решение 23"]) --> lock
-  subgraph stats["Одна транзакция на пачку: решение 2"]
-    lock["Взять advisory lock итогов:<br/>пачки идут по одной, чтение<br/>и автоочистка не блокируются<br/>решение 27"] --> count["Вставить ключи bet_id, bet_action<br/>в bets_counted"] --> any{"Есть новые<br/>ключи?"}
-    any -->|"да"| sum["Сложить по игрокам новые события:<br/>settled: принятые + 1, очки, чистый выигрыш<br/>rollback: отменённые + 1"]
-    sum --> subtract["Вычесть очки и чистый выигрыш ставок,<br/>у которых теперь учтены оба события"]
-    subtract --> update["UPDATE player_stats<br/>одна строка на игрока"]
-  end
-  any -->|"нет, всё повторы"| ack
-  update --> ack(["COMMIT, ack всей пачки"])
-  error(["Любая ошибка"]) --> nack["ROLLBACK, случайная растущая пауза,<br/>nack каждого сообщения с возвратом,<br/>без ограничения попыток"] --> retry(["Повторная доставка"])
-```
+Проверка на повтор, транзакция и ошибки базы относятся к пачке, остальное к каждому событию отдельно, включая ack и недоставленные. Пачки с общими игроками ждут друг друга на блокировке. Если событие успела сохранить другая пачка, вставка его пропускает, в итоги оно не прибавляется, а проверка на повтор выполняется заново.
 
 При любом порядке `bet.settled` и `bet.rollback` итог в `player_stats` одинаковый: оба счётчика + 1, очки и чистый выигрыш без изменений. Совпадение итогов с `bets` проверяет `npm run check:totals`.
 
-## Поток 3: обработка HTTP-запроса
+## Поток 2: обработка HTTP-запроса
 
 ```mermaid
 flowchart TD
-  request(["GET /leaderboard"]) --> stats["Прочитать player_stats<br/>итоги за всё время: вопрос 13<br/>возможно отставание: вопрос 21"]
+  request(["GET /leaderboard"]) --> stats["Прочитать player_stats<br/>итоги за всё время: вопрос 13<br/>свежесть: вопрос 21"]
   stats --> rank["Упорядочить по points_hundredths<br/>при равной сумме место одинаковое:<br/>вопрос 11"]
   rank --> top["Взять первые 100"]
   top --> header{"Есть заголовок<br/>X-Player-Id?"}
